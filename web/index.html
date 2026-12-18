@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>SeptaTracker</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:#171513;color:#e9e4da;font:16px/1.4 Bahnschrift,"DIN Alternate","Arial Narrow",Arial,sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:12px 16px}
+svg{display:block;flex:1 1 auto;min-height:0;width:100%}
+p{margin:0;min-height:22px;font-size:15px;color:#b5aea1;text-align:center}
+text{fill:#e8f3ea;font-size:13px}
+.name{font-size:30px;font-weight:600}
+.led{cursor:pointer;outline:none}
+.led:hover .pad,.led:focus-visible .pad{stroke:#fff;stroke-width:2}
+.lit{pointer-events:none;opacity:0;transition:opacity .6s}
+.lit.on{opacity:1}
+@media(prefers-reduced-motion:reduce){.lit{transition:none}}
+</style></head><body>
+<svg id="board" role="group" aria-label="Philadelphia rail network as an LED circuit board"></svg>
+<p id="read" aria-live="polite"></p>
+<script type="module">
+const board = await (await fetch("board.json")).json();
+const { w: W, h: H, stations, lines } = board;
+const hue = { R: "#ffe9b0", L: "#4db4ff", B: "#ff8a2b" };
+const trace = { R: "#2b8f63", L: "#2f78b8", B: "#b8642a" };
+const system = { R: "Regional Rail", L: "L", B: "B" };
+const svg = document.getElementById("board"), read = document.getElementById("read");
+const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+
+// The board is drawn once. After this, only lights that change are touched.
+svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+let o = "<defs>" + Object.entries(hue).map(([k, c]) => `<radialGradient id="g${k}"><stop offset="0" stop-color="${c}" stop-opacity=".75"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("") + "</defs>";
+o += `<rect x="1" y="1" width="${W - 2}" height="${H - 2}" rx="16" fill="#07301f" stroke="#14553a" stroke-width="2"/>`;
+for (const [x, y] of [[26, 26], [W - 26, 26], [26, H - 26], [W - 26, H - 26]])
+  o += `<circle cx="${x}" cy="${y}" r="10" fill="#c9a64a"/><circle cx="${x}" cy="${y}" r="5.5" fill="#171513"/>`;
+
+const drawn = new Set();
+for (const { sys, path } of lines)
+  for (let i = 1; i < path.length; i++) {
+    const a = Math.min(path[i - 1], path[i]), b = Math.max(path[i - 1], path[i]);
+    if (drawn.has(a + "-" + b)) continue;
+    drawn.add(a + "-" + b);
+    o += `<path d="M${stations[a].x} ${stations[a].y}L${stations[b].x} ${stations[b].y}" stroke="${trace[sys]}" stroke-width="2.6" stroke-linecap="round"/>`;
+  }
+
+stations.forEach(({ name, sys, x, y }, i) => {
+  o += `<g class="led" tabindex="0" role="button" aria-label="${esc(name)}" data-i="${i}"><circle cx="${x}" cy="${y}" r="7" fill="transparent"/><circle class="pad" cx="${x}" cy="${y}" r="3.9" fill="#0a1a13" stroke="#c9a64a" stroke-width="1.2"/></g>`;
+});
+stations.forEach(({ sys, x, y }) => {
+  o += `<g class="lit"><circle cx="${x}" cy="${y}" r="15" fill="url(#g${sys})"/><circle cx="${x}" cy="${y}" r="3.9" fill="${hue[sys]}"/></g>`;
+});
+
+// Place names: station, system, label, offset, anchor.
+for (const [n, k, t, dx, dy, a] of [
+  ["Airport Terminals E & F", "R", "Airport", 12, 5, "start"], ["Cynwyd", "R", "Cynwyd", -10, -4, "end"],
+  ["Chestnut Hill West", "R", "Chestnut Hill", -4, -12, "end"], ["Thorndale", "R", "Thorndale", 0, 22, "middle"],
+  ["Wawa", "R", "Wawa", -11, 4, "end"], ["Newark DE", "R", "Newark", 0, 22, "middle"],
+  ["Trenton Transit Center", "R", "Trenton", 10, 16, "start"], ["West Trenton", "R", "West Trenton", 0, -12, "middle"],
+  ["Warminster", "R", "Warminster", 10, -6, "start"], ["Doylestown", "R", "Doylestown", 0, -12, "middle"],
+  ["Norristown Elm Street", "R", "Norristown", -6, -12, "end"], ["Fox Chase", "R", "Fox Chase", 10, -4, "start"],
+  ["69th St Transit Center", "L", "69th St", -10, -5, "end"], ["Frankford Transit Center", "L", "Frankford", 11, 5, "start"],
+  ["NRG Station", "B", "NRG Station", 0, 22, "middle"],
+]) {
+  const s = stations.find(s => s.name === n && s.sys === k);
+  if (s) o += `<text x="${s.x + dx}" y="${s.y + dy}" text-anchor="${a}">${t}</text>`;
+}
+o += `<text class="name" x="${W - 52}" y="${H - 58}" text-anchor="end">Philadelphia</text>`;
+for (const [k, d] of [["R", 222], ["L", 118], ["B", 76]])
+  o += `<circle cx="${W - d}" cy="${H - 36}" r="4.5" fill="${hue[k]}"/><text x="${W - d + 9}" y="${H - 31.5}">${system[k]}</text>`;
+svg.innerHTML = o;
+
+const lit = svg.querySelectorAll(".lit");
+const trains = stations.map(() => "");
+let note = "Connecting", picked = -1;
+
+function caption() {
+  const s = stations[picked];
+  read.textContent = s ? `${s.name}, ${system[s.sys]}${trains[picked] ? ": " + trains[picked] : ""}` : note;
+}
+function set(i, what) {
+  if (!(i in trains)) return;
+  trains[i] = what;
+  lit[i].classList.toggle("on", what !== "");
+}
+const pick = e => { picked = Number(e.target.closest(".led")?.dataset.i ?? -1); caption(); };
+for (const type of ["click", "mouseover", "focusin"]) svg.addEventListener(type, pick);
+svg.addEventListener("mouseleave", () => { picked = -1; caption(); });
+
+const events = new EventSource("events");
+events.onmessage = e => {
+  const u = JSON.parse(e.data);
+  if (u.reset) trains.forEach((_, i) => { if (!(i in u.lights)) set(i, ""); });
+  for (const [i, what] of Object.entries(u.lights)) set(Number(i), what);
+  note = u.note;
+  caption();
+};
+events.onerror = () => { note = "SeptaTracker isn't running. Trying again"; caption(); };
+caption();
+</script></body></html>

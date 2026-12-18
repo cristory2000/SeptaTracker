@@ -61,7 +61,7 @@ func run(addr, cache string) error {
 	defer stop()
 
 	client := &http.Client{}
-	hub := newHub(board, newLibrary(cache, board, boardData, client), client, zone)
+	hub := newHub(board, newLibrary(cache, board, client), client, zone)
 
 	listener, err := net.Listen("tcp", addr)
 	if err != nil {

@@ -32,12 +32,106 @@ func mustFind(t *testing.T, b *Board, sys, name string) int {
 	return i
 }
 
-func TestAliasesAreOnTheBoard(t *testing.T) {
+func TestStationNames(t *testing.T) {
 	b := testBoard(t)
-	for from := range aliases {
-		if _, ok := b.railStation(text(from)); !ok {
-			t.Errorf("alias %q does not lead to a station", from)
+	rail := 0
+	for _, s := range b.Stations {
+		if s.Sys == sysRail {
+			rail++
 		}
+	}
+	if len(b.byNormal) != rail {
+		t.Errorf("%d tidied names for %d stations: two are the same", len(b.byNormal), rail)
+	}
+	for from, to := range aliases {
+		if _, ok := b.byNormal[to]; !ok {
+			t.Errorf("alias %q leads to unknown station %q", from, to)
+		}
+	}
+	// Spellings seen in live data.
+	for spelling, want := range map[text]string{
+		"Gray 30th Street": "Gray 30th St Station", "30th Street Gray": "Gray 30th St Station", "Suburban Sta": "Suburban Station",
+		"Temple U": "Temple University", "Fern Rock T C": "Fern Rock Transit Center", "Norristown T.C.": "Norristown Transit Center",
+		"Norristown": "Norristown Transit Center", "Elm St": "Norristown Elm Street", "Main Street": "Main St", "Claymont": "Claymont Transit Center",
+		"Airport Terminal C D": "Airport Terminals C & D", "Airport Terminal E F": "Airport Terminals E & F", "Chelten Avenue": "Chelten Av",
+		"Wynnefield Avenue": "Wynnefield Av", "Holmesburg Jct": "Holmesburg Junction", "Jenkintown Wyncote": "Jenkintown-Wyncote",
+		"Prospect Park - Moore": "Prospect Park", "Washington Lane": "Washington Ln", "49th Street": "49th St", "Trenton": "Trenton Transit Center",
+		"Chestnut H East": "Chestnut Hill East", "Newark": "Newark DE", "Wayne": "Wayne", "Highland Avenue": "Highland Av", "Highland": "Highland",
+	} {
+		if i := b.railStation(spelling); i < 0 || b.Stations[i].Name != want {
+			t.Errorf("%q did not lead to %q", spelling, want)
+		}
+	}
+	if b.railStation("") >= 0 {
+		t.Error("a blank name matched a station")
+	}
+}
+
+// at makes a train standing at a station.
+func (b *Board) at(t *testing.T, station, source, current, next, dest string) Train {
+	s := b.Stations[mustFind(t, b, sysRail, station)]
+	return Train{No: "1", Lat: num(s.Lat), Lon: num(s.Lon), Source: text(source), Current: text(current), Next: text(next), Dest: text(dest)}
+}
+
+func TestDirectionAndColor(t *testing.T) {
+	b := testBoard(t)
+	const with, against = 0, 1 // the station's heading
+	for _, c := range []struct {
+		station, source, current, next, dest string
+		side                                 int
+		key                                  string
+	}{
+		{"Spring Mill", "Marcus Hook", "Spring Mill", "Conshohocken", "Norristown TC", with, "magenta"},
+		{"Conshohocken", "Norristown TC", "Conshohocken", "Spring Mill", "Malvern", against, "magenta"},
+		{"West Trenton", "West Trenton", "West Trenton", "West Trenton", "Malvern", against, "violet"}, // stops are the same
+		{"Trenton Transit Center", "Trenton", "", "Trenton", "Elm St", against, "pink"},                // waiting to leave
+		{"Trenton Transit Center", "Temple U", "Trenton", "Trenton", "Trenton", with, "pink"},          // just arrived
+		{"Jefferson Station", "Trenton", "Suburban Station", "Jefferson Station", "Elm St", with, "magenta"},
+		{"Suburban Station", "Fox Chase", "Jefferson Station", "Suburban Station", "Chestnut H West", against, "red"},
+		{"Temple University", "Fox Chase", "Temple University", "Jefferson Station", "Suburban Sta", against, "teal"},
+		{"Gray 30th St Station", "Airport", "Penn Medicine Station", "Gray 30th Street", "Warminster", with, "yellow"},
+		{"Gray 30th St Station", "Warminster", "Gray 30th Street", "Penn Medicine Station", "Airport", against, "violet"},
+		{"Wayne Junction", "Temple U", "Temple University", "Wayne Junction", "Fox Chase", with, "teal"},
+		{"Jenkintown-Wyncote", "Warminster", "Glenside", "Jenkintown Wyncote", "Airport", against, "yellow"},
+		{"Penn Medicine Station", "Newark", "Penn Medicine Station", "Gray 30th Street", "Temple U", against, "teal"},
+		{"Norwood", "Newark", "Norwood", "Penn Medicine Station", "Chestnut H East", against, "teal"}, // through train
+	} {
+		lights, _ := b.railLights([]Train{b.at(t, c.station, c.source, c.current, c.next, c.dest)}, nil)
+		heads := 0
+		for i, l := range lights {
+			if l.Tail > 0 {
+				continue
+			}
+			heads++
+			if b.Stations[i/2].Name != c.station || i%2 != c.side || l.Key != c.key {
+				t.Errorf("%s to %s: at %s side %d %s, want side %d %s", c.station, c.dest, b.Stations[i/2].Name, i%2, l.Key, c.side, c.key)
+			}
+		}
+		if heads != 1 {
+			t.Errorf("%s to %s: %d lights, want 1", c.station, c.dest, heads)
+		}
+	}
+
+	// With nothing else to go on, keep the last known direction.
+	lost := b.at(t, "Ardmore", "", "Ardmore", "Ardmore", "")
+	out, seen := b.railLights([]Train{b.at(t, "Ardmore", "", "Ardmore", "Haverford", "")}, nil)
+	again, _ := b.railLights([]Train{lost}, seen)
+	ardmore := 2 * mustFind(t, b, sysRail, "Ardmore")
+	if _, ok := out[ardmore]; !ok || again[ardmore] != out[ardmore] {
+		t.Error("direction was not remembered")
+	}
+}
+
+func TestTailFollowsTrain(t *testing.T) {
+	b := testBoard(t)
+	lights, _ := b.railLights([]Train{b.at(t, "Ardmore", "Temple U", "Ardmore", "Haverford", "Thorndale"), b.at(t, "Wynnewood", "Temple U", "Wynnewood", "Ardmore", "Malvern")}, nil)
+	for name, tail := range map[string]int{"Ardmore": 0, "Wynnewood": 0, "Narberth": 1, "Merion": 2} {
+		if l, ok := lights[2*mustFind(t, b, sysRail, name)]; !ok || l.Tail != tail {
+			t.Errorf("%s: got %+v (lit %v), want tail %d", name, l, ok, tail)
+		}
+	}
+	if len(lights) != 4 {
+		t.Errorf("%d lights, want 4", len(lights))
 	}
 }
 
@@ -161,11 +255,14 @@ func TestTimetable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lights := timetableLights([]*Timetable{tt}, now)
+		lights := b.timetableLights([]*Timetable{tt}, now)
 		var got []string
 		for i, s := range b.Stations {
-			if _, ok := lights[i]; ok {
+			if l, ok := lights[2*i]; ok && l.Tail == 0 { // these trips all run east or south
 				got = append(got, s.Name)
+			}
+			if _, ok := lights[2*i+1]; ok {
+				t.Errorf("%s: %s lit in the wrong direction", c.when, s.Name)
 			}
 		}
 		if strings.Join(got, ",") != c.want {
@@ -194,7 +291,7 @@ func TestRefreshSendsOnlyChanges(t *testing.T) {
 	c := make(chan []byte, 4)
 	h.clients[c] = true
 	now := time.Now()
-	send := func(rail map[int]string) update {
+	send := func(rail Lights) update {
 		t.Helper()
 		h.rail, h.railAt = rail, now
 		h.refresh(now)
@@ -208,17 +305,17 @@ func TestRefreshSendsOnlyChanges(t *testing.T) {
 		}
 		return u
 	}
-	if u := send(map[int]string{1: "a", 2: "b"}); len(u.Lights) != 2 {
+	if u := send(Lights{1: {Text: "a"}, 2: {Text: "b"}}); len(u.Lights) != 2 {
 		t.Errorf("first update: %v", u.Lights)
 	}
-	u := send(map[int]string{2: "b", 3: "c"})
-	if len(u.Lights) != 2 || u.Lights[3] != "c" {
+	u := send(Lights{2: {Text: "b"}, 3: {Text: "c"}})
+	if len(u.Lights) != 2 || u.Lights[3] == nil || u.Lights[3].Text != "c" {
 		t.Errorf("second update: %v", u.Lights)
 	}
-	if s, ok := u.Lights[1]; !ok || s != "" {
+	if s, ok := u.Lights[1]; !ok || s != nil {
 		t.Errorf("light 1 was not turned off: %v", u.Lights)
 	}
-	if u := send(map[int]string{2: "b", 3: "c"}); u.Lights != nil {
+	if u := send(Lights{2: {Text: "b"}, 3: {Text: "c"}}); u.Lights != nil {
 		t.Errorf("sent an update with no change: %v", u.Lights)
 	}
 	h.refresh(now.Add(railExpire))

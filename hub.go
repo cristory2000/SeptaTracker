@@ -17,10 +17,10 @@ const (
 	railExpire = 10 * time.Minute // when old Regional Rail lights go out
 )
 
-// update is one message to the page. An empty string turns a light off.
+// update is one message to the page. A null light is off.
 type update struct {
 	Reset  bool           `json:"reset,omitempty"`
-	Lights map[int]string `json:"lights"`
+	Lights map[int]*Light `json:"lights"`
 	Note   string         `json:"note"`
 }
 
@@ -34,13 +34,14 @@ type Hub struct {
 	join, leave chan chan []byte
 
 	clients map[chan []byte]bool
-	lights  map[int]string
+	lights  Lights
 	note    string
 
 	tables      []*Timetable
 	tableFailed bool
-	rail        map[int]string
-	railAt      time.Time // last good answer
+	rail        Lights
+	railWays    map[string]bool // last known direction of each train
+	railAt      time.Time       // last good answer
 	railAsked   time.Time
 	railBusy    bool
 }
@@ -48,7 +49,7 @@ type Hub struct {
 func newHub(b *Board, lib *Library, client *http.Client, zone *time.Location) *Hub {
 	return &Hub{board: b, lib: lib, client: client, zone: zone,
 		join: make(chan chan []byte), leave: make(chan chan []byte),
-		clients: map[chan []byte]bool{}, lights: map[int]string{}}
+		clients: map[chan []byte]bool{}, lights: Lights{}}
 }
 
 func (h *Hub) run(ctx context.Context) {
@@ -70,7 +71,7 @@ func (h *Hub) run(ctx context.Context) {
 		case c := <-h.join:
 			h.clients[c] = true
 			h.refresh(time.Now())
-			c <- encode(update{Reset: true, Lights: h.lights, Note: h.note})
+			c <- encode(update{Reset: true, Lights: changes(nil, h.lights), Note: h.note})
 		case c := <-h.leave:
 			delete(h.clients, c)
 		case r := <-railDone:
@@ -78,7 +79,8 @@ func (h *Hub) run(ctx context.Context) {
 			if r.err != nil {
 				log.Printf("Regional Rail: %v", r.err)
 			} else {
-				h.rail, h.railAt = h.board.railLights(r.trains), time.Now()
+				h.rail, h.railWays = h.board.railLights(r.trains, h.railWays)
+				h.railAt = time.Now()
 			}
 		case t := <-tables:
 			h.tables, h.tableFailed = t, false
@@ -105,23 +107,13 @@ func (h *Hub) run(ctx context.Context) {
 
 // refresh works out the lights and sends only what changed.
 func (h *Hub) refresh(now time.Time) {
-	next := timetableLights(h.tables, now.In(h.zone))
+	next := h.board.timetableLights(h.tables, now.In(h.zone))
 	if now.Sub(h.railAt) < railExpire {
 		for i, s := range h.rail {
 			next[i] = s
 		}
 	}
-	diff := map[int]string{}
-	for i, s := range next {
-		if h.lights[i] != s {
-			diff[i] = s
-		}
-	}
-	for i := range h.lights {
-		if _, ok := next[i]; !ok {
-			diff[i] = ""
-		}
-	}
+	diff := changes(h.lights, next)
 	note := h.makeNote(now)
 	if len(diff) == 0 && note == h.note {
 		return
@@ -136,6 +128,22 @@ func (h *Hub) refresh(now time.Time) {
 			close(c)
 		}
 	}
+}
+
+// changes lists the lights that differ, with nil for those that went out.
+func changes(old, next Lights) map[int]*Light {
+	diff := map[int]*Light{}
+	for i, l := range next {
+		if was, ok := old[i]; !ok || was != l {
+			diff[i] = &l
+		}
+	}
+	for i := range old {
+		if _, ok := next[i]; !ok {
+			diff[i] = nil
+		}
+	}
+	return diff
 }
 
 // makeNote is the line under the board. It is empty when all is well.
@@ -199,7 +207,7 @@ func (h *Hub) keepTimetables(ctx context.Context, out chan<- []*Timetable, faile
 func encode(u update) []byte {
 	data, err := json.Marshal(u)
 	if err != nil {
-		panic(err) // only maps of strings, so this cannot fail
+		panic(err) // plain strings and numbers, so this cannot fail
 	}
 	return data
 }

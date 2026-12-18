@@ -72,9 +72,9 @@ func pick(tables []*Timetable, day time.Time) *Timetable {
 	return nil
 }
 
-// timetableLights maps station index to hover text for trains due now.
-func timetableLights(tables []*Timetable, now time.Time) map[int]string {
-	out := make(map[int]string)
+// timetableLights lights the trains due now.
+func (b *Board) timetableLights(tables []*Timetable, now time.Time) Lights {
+	out := Lights{}
 	for back := 0; back <= 1; back++ { // yesterday's trips can run past midnight
 		noon := time.Date(now.Year(), now.Month(), now.Day()-back, 12, 0, 0, 0, now.Location())
 		t := pick(tables, noon)
@@ -94,10 +94,24 @@ func timetableLights(tables []*Timetable, now time.Time) map[int]string {
 			}
 			// The light stays at the last station reached.
 			i := sort.SearchInts(trip.Times, sec+1) - 1
-			addLight(out, trip.Stops[i], "to "+trip.Sign+", by timetable")
+			if l, forward := b.tripLine(trip); l != nil {
+				b.show(out, l, slices.Index(l.Path, trip.Stops[i]), forward, "to "+trip.Sign+", by timetable")
+			}
 		}
 	}
 	return out
+}
+
+// tripLine finds the line that holds all of a trip's stops, and its direction.
+func (b *Board) tripLine(t Trip) (*Line, bool) {
+	for i := range b.Lines {
+		l := &b.Lines[i]
+		missing := func(s int) bool { return !slices.Contains(l.Path, s) }
+		if !slices.ContainsFunc(t.Stops, missing) {
+			return l, slices.Index(l.Path, t.Stops[len(t.Stops)-1]) > slices.Index(l.Path, t.Stops[0])
+		}
+	}
+	return nil, false
 }
 
 // eachRow streams a CSV file from a zip. get returns "" for a missing column.
@@ -276,12 +290,12 @@ func parseTimetable(z *zip.Reader, b *Board, tag string) (*Timetable, error) {
 type Library struct {
 	dir    string
 	board  *Board
-	stamp  string // changes when the board does, since copies hold station indexes
+	stamp  string // changes with the station list, since copies hold station indexes
 	client *http.Client
 }
 
-func newLibrary(dir string, b *Board, boardData []byte, client *http.Client) *Library {
-	return &Library{dir, b, fmt.Sprintf("%08x", crc32.ChecksumIEEE(boardData)), client}
+func newLibrary(dir string, b *Board, client *http.Client) *Library {
+	return &Library{dir, b, fmt.Sprintf("%08x", crc32.ChecksumIEEE([]byte(b.stamp()))), client}
 }
 
 var unsafeName = regexp.MustCompile(`[^A-Za-z0-9_-]`)

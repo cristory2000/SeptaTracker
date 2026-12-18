@@ -1,0 +1,426 @@
+"""Lay out the map view from real map data.
+
+Reads stations and lines from web/board.json and writes web/map.json. Tracks
+come from SEPTA's timetable files; rivers, highways and towns come from the
+US Census Bureau (public domain). Files are downloaded into the folder you
+name, about 50 MB, and reused next time:
+
+    python tools/realmap.py <download folder>
+"""
+import csv, io, json, math, os, re, struct, sys, urllib.request, zipfile
+from collections import defaultdict
+
+if len(sys.argv) != 2:
+    sys.exit(__doc__)
+folder = sys.argv[1]
+TIGER = "https://www2.census.gov/geo/tiger/TIGER2024"
+FILES = {"gtfs_public.zip": "https://github.com/septadev/GTFS/releases/latest/download/gtfs_public.zip",
+         "roads.zip": TIGER + "/PRIMARYROADS/tl_2024_us_primaryroads.zip",
+         "places.zip": "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_place_national.zip"}
+for county in "42101 42017 42091 42045 42029 42011 34007 34005 34015 34021 34033 34019 10003".split():
+    FILES["water_%s.zip" % county] = TIGER + "/AREAWATER/tl_2024_%s_areawater.zip" % county
+os.makedirs(folder, exist_ok=True)
+for name, url in FILES.items():
+    f = os.path.join(folder, name)
+    if not os.path.exists(f):
+        print("downloading", name)
+        urllib.request.urlretrieve(url, f + ".part")
+        os.replace(f + ".part", f)
+
+board = json.load(open("web/board.json", encoding="utf-8"))
+st, lines = board["stations"], board["lines"]
+gtfs = zipfile.ZipFile(os.path.join(folder, "gtfs_public.zip"))
+W, H = 1920, 1080
+LAT, LON = 39.9526, -75.1652
+OFF, GAP, CLEAR = 4.6, 12.5, 11  # half the gap between tracks, station spacing along a line, to anything else
+
+
+# End-of-line names: station, system, text, offset, anchor.
+LABELS = [("Doylestown", "R", "Doylestown", 0, -14, "middle"), ("Warminster", "R", "Warminster", 12, -6, "start"),
+          ("West Trenton", "R", "West Trenton", 12, -8, "start"), ("Trenton Transit Center", "R", "Trenton", 13, 8, "start"),
+          ("Fox Chase", "R", "Fox Chase", 12, 0, "start"), ("Frankford Transit Center", "L", "Frankford", 4, -14, "middle"),
+          ("Chestnut Hill West", "R", "Chestnut Hill West", -20, 8, "end"), ("Chestnut Hill East", "R", "Chestnut Hill East", -6, -13, "end"),
+          ("Norristown Elm Street", "R", "Norristown", -4, -13, "end"), ("Cynwyd", "R", "Cynwyd", -11, -5, "end"),
+          ("Thorndale", "R", "Thorndale", -12, 5, "end"), ("Wawa", "R", "Wawa", -12, 5, "end"), ("Newark DE", "R", "Newark", -12, 8, "end"),
+          ("Airport Terminals E & F", "R", "Airport", 13, 10, "start"), ("69th St Transit Center", "L", "69th St", -11, -3, "end"),
+          ("NRG Station", "B", "NRG Station", 13, 8, "start")]
+
+
+def lens(r):
+    """Relative distance for a real distance in km: true shape far out, magnified in the middle."""
+    return 5.4 * r + 310 * (1 - math.exp(-r / 10)) + 38 * (1 - math.exp(-r / 1.3))
+
+
+def bend(lat, lon):
+    x, y = (lon - LON) * 111.32 * math.cos(math.radians(LAT)), -(lat - LAT) * 110.57
+    r = math.hypot(x, y)
+    k = lens(r) / r if r > 1e-6 else 0
+    return x * k, y * k
+
+
+# Fit the stations to the screen: full height, and a little wider than true to suit 16:9.
+TOP, BOTTOM, MIDDLE, WIDEN = 52, 1036, 930, 1.2
+_p = [bend(s["lat"], s["lon"]) for s in st]
+_x, _y = [q[0] for q in _p], [q[1] for q in _p]
+SY = (BOTTOM - TOP) / (max(_y) - min(_y))
+SX = SY * WIDEN
+CX, CY = MIDDLE - SX * (max(_x) + min(_x)) / 2, TOP - SY * min(_y)
+print("scale %.2f x %.2f, City Hall at %.0f, %.0f" % (SX, SY, CX, CY))
+
+
+def project(lat, lon):
+    x, y = bend(lat, lon)
+    return CX + SX * x, CY + SY * y
+
+
+def measure(p):
+    d = [0.0]
+    for a, b in zip(p, p[1:]):
+        d.append(d[-1] + math.dist(a, b))
+    return d
+
+
+def at(p, d, t):
+    t = max(0, min(d[-1], t))
+    lo, hi = 0, len(d) - 2
+    while lo < hi:
+        m = (lo + hi + 1) // 2
+        lo, hi = (m, hi) if d[m] <= t else (lo, m - 1)
+    f = (t - d[lo]) / ((d[lo + 1] - d[lo]) or 1)
+    return p[lo][0] + (p[lo + 1][0] - p[lo][0]) * f, p[lo][1] + (p[lo + 1][1] - p[lo][1]) * f
+
+
+def smooth(p, k):
+    out = []
+    for i in range(len(p)):
+        w = min(k, i, len(p) - 1 - i)
+        q = p[i - w:i + w + 1]
+        out.append((sum(a for a, _ in q) / len(q), sum(b for _, b in q) / len(q)))
+    return out
+
+
+def simplify(p, tol):
+    if len(p) < 3:
+        return p
+    keep, todo = {0, len(p) - 1}, [(0, len(p) - 1)]
+    while todo:
+        i, j = todo.pop()
+        (ax, ay), (bx, by) = p[i], p[j]
+        q = math.hypot(bx - ax, by - ay)
+        far, best = tol, None
+        for k in range(i + 1, j):
+            x, y = p[k]
+            e = abs((bx - ax) * (ay - y) - (ax - x) * (by - ay)) / q if q > 1e-9 else math.hypot(x - ax, y - ay)
+            if e > far:
+                far, best = e, k
+        if best:
+            keep.add(best)
+            todo += [(i, best), (best, j)]
+    return [p[i] for i in sorted(keep)]
+
+
+def nearest(p, d, q, lo=0.0):
+    best = (1e9, 0)
+    for i in range(len(p) - 1):
+        (ax, ay), (bx, by) = p[i], p[i + 1]
+        n = (bx - ax) ** 2 + (by - ay) ** 2
+        f = max(0, min(1, ((q[0] - ax) * (bx - ax) + (q[1] - ay) * (by - ay)) / n)) if n else 0
+        t = d[i] + f * (d[i + 1] - d[i])
+        if t >= lo:
+            e = math.hypot(q[0] - ax - f * (bx - ax), q[1] - ay - f * (by - ay))
+            best = min(best, (e, t))
+    return best
+
+
+# SEPTA's own track shapes: the longest common one for each route.
+shape = {}
+for name, want in (("google_rail.zip", None), ("google_bus.zip", {"L1", "B1", "B3"})):
+    z = zipfile.ZipFile(io.BytesIO(gtfs.read(name)))
+    table = lambda f: csv.DictReader(io.TextIOWrapper(z.open(f), encoding="utf-8-sig"))
+    use = defaultdict(lambda: defaultdict(int))
+    for t in table("trips.txt"):
+        if want is None or t["route_id"] in want:
+            use[t["route_id"]][t["shape_id"]] += 1
+    pick = {max(v, key=v.get): r for r, v in use.items()}
+    raw = defaultdict(list)
+    for p in table("shapes.txt"):
+        if p["shape_id"] in pick:
+            raw[pick[p["shape_id"]]].append((int(p["shape_pt_sequence"]), float(p["shape_pt_lat"]), float(p["shape_pt_lon"])))
+    for r, p in raw.items():
+        shape[r] = [project(a, b) for _, a, b in sorted(p)]
+
+idx = {(s["sys"], s["name"]): i for i, s in enumerate(st)}
+G, SUB, JEF, TEM, NB, WJ, FR, MP, EP, JK, GL, PM = (idx["R", n] for n in (
+    "Gray 30th St Station", "Suburban Station", "Jefferson Station", "Temple University", "North Broad", "Wayne Junction",
+    "Fern Rock Transit Center", "Melrose Park", "Elkins Park", "Jenkintown-Wyncote", "Glenside", "Penn Medicine Station"))
+path = {l["name"]: l["path"] for l in lines}
+after = lambda line, s: path[line][path[line].index(s) + 1:]
+# name, color, route shape, station it leaves from, its stations
+branches = [
+    ("trunk", "rail", "LAN", None, [G, SUB, JEF, TEM, NB, WJ, FR, MP, EP, JK, GL]),
+    ("pm", "rail", "MED", G, [PM]),
+    ("paoli", "green", "PAO", G, after("Paoli/Thorndale", G)), ("cynwyd", "lime", "CYN", G, after("Cynwyd", G)),
+    ("trenton", "pink", "TRE", G, after("Trenton", G)), ("chw", "red", "CHW", G, after("Chestnut Hill West", G)),
+    ("media", "yellow", "MED", PM, after("Media/Wawa", PM)), ("wilmington", "teal", "WIL", PM, after("Wilmington/Newark", PM)),
+    ("airport", "violet", "AIR", PM, after("Airport", PM)),
+    ("norristown", "magenta", "NOR", NB, after("Manayunk/Norristown", NB)), ("che", "lime", "CHE", WJ, after("Chestnut Hill East", WJ)),
+    ("fox", "teal", "FOX", WJ, after("Fox Chase", WJ)), ("lansdale", "green", "LAN", GL, after("Lansdale/Doylestown", GL)),
+    ("warminster", "yellow", "WAR", GL, after("Warminster", GL)), ("westtrenton", "violet", "WTR", JK, after("West Trenton", JK)),
+    ("L", "L", "L1", None, path["Market-Frankford Line"]), ("B", "B", "B1", None, path["Broad Street Line"]),
+    ("spur", "B", "B3", path["Broad-Ridge Spur"][-3], path["Broad-Ridge Spur"][-2:]),
+]
+home = [project(s["lat"], s["lon"]) for s in st]
+
+
+def nudge(p, key):
+    """The rail tunnel and the L are a block apart downtown: open a little room between them."""
+    by = 7.5 if key == "L" else -5.5 if key == "rail" else 0
+    if not by:
+        return p
+    return [(x, y + by * math.exp(-((x - CX) / 62) ** 2 - ((y - CY) / 40) ** 2)) for x, y in p]
+
+
+route, spots, GAPS = {}, {}, {}
+for name, key, r, start, ss in branches:
+    p = shape[r]
+    d = measure(p)
+    ends = ([start] if start is not None else []) + ss
+    a, b = nearest(p, d, home[ends[0]])[1], nearest(p, d, home[ends[-1]])[1]
+    if a > b:
+        p = p[::-1]; d = measure(p); a, b = d[-1] - a, d[-1] - b
+    n = max(2, round((b - a) / 2))
+    p = nudge(smooth([at(p, d, a + (b - a) * i / n) for i in range(n + 1)], 3), key)
+    if name == "airport":  # the terminals curl tightly: run the last stretch out straight so the lights fit
+        dd = measure(p)
+        p = [at(p, dd, i * 2) for i in range(int((dd[-1] - 14) / 2))]
+        p = smooth(p + [(p[-1][0] + 2 * i, p[-1][1]) for i in range(1, 19)], 3)
+    route[name] = p
+    d = measure(p)
+    GAPS[name] = {"airport": 15.5, "norristown": 14.5, "chw": 14.5}.get(name, GAP)
+    t, out = 0.0, []
+    for s in ss:
+        e, t = nearest(p, d, home[s], t)
+        out.append(t)
+    spots[name] = out
+
+# Where two branches leave a station together, draw the shared part once, in gold.
+shared, begin = [], {b[0]: 0 for b in branches}
+for i, (name, key, _, start, ss) in enumerate(branches):
+    if start is None:
+        continue
+    p = route[name]
+    for other, okey, _, ostart, _ in branches:
+        if other == name or key == "rail" or (ostart != start and other != "trunk"):
+            continue
+        q = route[other]; dq = measure(q)
+        k = 0
+        while k < len(p) and nearest(q, dq, p[k])[0] < 2.6:
+            k += 1
+        begin[name] = max(begin[name], k)
+    if begin[name] > 3:
+        shared.append(p[:begin[name] + 1])
+
+# Slide stations along their own track until lights stop touching. The track never moves.
+ends = {b[0]: (measure(route[b[0]])[-1]) for b in branches}
+want = {n: list(v) for n, v in spots.items()}
+dist = {n: measure(p) for n, p in route.items()}
+place = {}
+for name, *_ , ss in branches:
+    for s, t in zip(ss, spots[name]):
+        place[s] = at(route[name], dist[name], t)
+for _ in range(150):
+    for name, key, _, start, ss in branches:
+        t, GAP = spots[name], GAPS[name]
+        for k, s in enumerate(ss):
+            lo = t[k - 1] + GAP if k else (GAP if start is not None else 0)
+            hi = t[k + 1] - GAP if k + 1 < len(t) else ends[name]
+            best = None
+            for step in (0, -1.5, 1.5, -.5, .5):
+                x = t[k] + step
+                q = at(route[name], dist[name], x) if 0 <= x <= ends[name] else None
+                if not q:
+                    continue
+                cost = abs(x - want[name][k]) * .25 + 4 * max(0, lo - x) + 4 * max(0, x - hi)
+                for o, v in place.items():
+                    if o != s and abs(v[0] - q[0]) < 22 and abs(v[1] - q[1]) < 22:
+                        same = o in ss or o == start
+                        cost += 3 * max(0, (GAP if same else CLEAR + 2 * OFF) - math.dist(v, q))
+                if best is None or cost < best[0] - 1e-9:
+                    best = (cost, x, q)
+            t[k], place[s] = best[1], best[2]
+moved = sorted(((abs(a - b), st[s]["name"]) for n, *_, ss in branches for a, b, s in zip(spots[n], want[n], ss)), reverse=True)
+
+
+def side(p, o):
+    out = []
+    for i in range(len(p)):
+        a, b = p[max(0, i - 2)], p[min(len(p) - 1, i + 2)]
+        q = math.dist(a, b) or 1
+        out.append((p[i][0] - (b[1] - a[1]) / q * o, p[i][1] + (b[0] - a[0]) / q * o))
+    return out
+
+
+leds, own = [None] * (2 * len(st)), [None] * len(st)
+for name, key, _, start, ss in branches:
+    p, d = route[name], dist[name]
+    for s, t in zip(ss, spots[name]):
+        a, b, c = at(p, d, t - 3), at(p, d, t + 3), at(p, d, t)
+        q = math.dist(a, b) or 1
+        n = (-(b[1] - a[1]) / q, (b[0] - a[0]) / q)
+        own[s] = key
+        leds[2 * s] = (c[0] + OFF * n[0], c[1] + OFF * n[1])
+        leds[2 * s + 1] = (c[0] - OFF * n[0], c[1] - OFF * n[1])
+draw = lambda p: "M" + "L".join("%.1f %.1f" % q for q in p)
+tracks = []
+for name, key, *_ in branches:
+    for o in (OFF, -OFF):
+        tracks.append([key, draw(simplify(side(route[name], o)[max(0, begin[name] - 1):], .15))])
+for p in shared:
+    for o in (OFF, -OFF):
+        tracks.append(["shared", draw(simplify(side(p, o), .15))])
+
+near = sorted((math.dist(leds[i], leds[j]), st[i // 2]["name"], st[j // 2]["name"])
+              for i in range(len(leds)) for j in range(i) if i // 2 != j // 2)
+print("closest lights", [(round(d, 1), a, b) for d, a, b in near[:8]], "| under 6:", sum(d < 6 for d, *_ in near))
+print("stations moved most (px)", [(round(d, 1), n) for d, n in moved[:8]])
+xs, ys = [p[0] for p in leds], [p[1] for p in leds]
+print("network spans x %.0f-%.0f, y %.0f-%.0f" % (min(xs), max(xs), min(ys), max(ys)))
+
+
+# Background from the US Census Bureau (TIGER/Line and Gazetteer, public domain).
+def shapes(name, want):
+    """Yield (record, parts) from a zipped shapefile, for records that want() accepts."""
+    z = zipfile.ZipFile(os.path.join(folder, name))
+    stem = next(n[:-4] for n in z.namelist() if n.endswith(".shp"))
+    db = z.read(stem + ".dbf")
+    count, head, size = struct.unpack("<IHH", db[4:12])
+    fields, o, q = [], 32, 1
+    while db[o] != 13:
+        fields.append((db[o:o + 11].split(b"\0")[0].decode(), q, db[o + 16]))
+        q += db[o + 16]; o += 32
+    shp, pos = z.read(stem + ".shp"), 100
+    for i in range(count):
+        n = struct.unpack(">i", shp[pos + 4:pos + 8])[0] * 2
+        row = db[head + i * size:head + (i + 1) * size]
+        rec = {f: row[s:s + w].decode("utf-8", "replace").strip() for f, s, w in fields}
+        body, pos = pos + 8, pos + 8 + n
+        if struct.unpack_from("<i", shp, body)[0] == 0 or not want(rec, struct.unpack_from("<4d", shp, body + 4)):
+            continue
+        np, pts = struct.unpack_from("<2i", shp, body + 36)
+        starts = list(struct.unpack_from("<%di" % np, shp, body + 44)) + [pts]
+        xy = struct.unpack_from("<%dd" % (2 * pts), shp, body + 44 + 4 * np)
+        yield rec, [[(xy[2 * k + 1], xy[2 * k]) for k in range(s, e)] for s, e in zip(starts, starts[1:])]
+
+
+def chain(ways):
+    """Join ways that share end points, to draw fewer, longer lines."""
+    ways = [list(w) for w in ways if len(w) > 1]
+    starts = defaultdict(list)
+    for i, w in enumerate(ways):
+        starts[w[0]].append(i)
+    ends_at, used, out = {w[-1] for w in ways}, set(), []
+    for i in sorted(range(len(ways)), key=lambda i: ways[i][0] in ends_at):
+        if i in used:
+            continue
+        used.add(i)
+        w = ways[i]
+        while (nxt := next((j for j in starts[w[-1]] if j not in used), None)) is not None:
+            used.add(nxt)
+            w = w + ways[nxt][1:]
+        out.append(w)
+    return out
+
+
+onscreen = lambda p: any(-30 < x < W + 30 and -30 < y < H + 30 for x, y in p)
+box = lambda _, b: b[2] > -76.9 and b[0] < -73.8 and b[3] > 39.4 and b[1] < 40.7
+major, named = [], defaultdict(list)
+for rec, parts in shapes("roads.zip", box):
+    if rec["RTTYP"] != "I" and "Tpke" not in rec["FULLNAME"]:
+        continue
+    major.extend(parts)
+    named[rec["FULLNAME"].replace("I- ", "I-")] += [project(*q) for p in parts for q in p]
+
+
+def paths(ways):
+    out = []
+    for w in chain(ways):
+        p = simplify([project(*q) for q in w], .5)
+        if onscreen(p) and measure(p)[-1] > 2:
+            out.append("M" + "L".join("%.1f %.1f" % q for q in p))
+    return "".join(out)
+
+
+water = []
+for f in sorted(os.listdir(folder)):
+    if f.startswith("water_"):
+        for rec, parts in shapes(f, lambda r, _: re.match(r"(Delaware|Schuylkill) Riv", r["FULLNAME"])):
+            for w in parts:
+                q = simplify([project(*c) for c in w[:len(w) // 2 + 1]], .35)[:-1] + simplify([project(*c) for c in w[len(w) // 2:]], .35)
+                if onscreen(q) and len(q) > 3:
+                    water.append("M" + "L".join("%.1f %.1f" % c for c in q) + "Z")
+roads = paths(major)
+print("sizes KB: roads %d, water %d" % (len(roads) // 1024, sum(map(len, water)) // 1024))
+
+# Names, kept clear of tracks, lights, the title and each other.
+spot_of = {}
+with zipfile.ZipFile(os.path.join(folder, "places.zip")) as z:
+    for row in csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8-sig"), delimiter="\t"):
+        row = {k.strip(): (v or "").strip() for k, v in row.items() if k}
+        n = re.sub(r" (city|borough|town|CDP|village|municipality)$", "", row["NAME"])
+        spot_of[row["USPS"], n] = project(float(row["INTPTLAT"]), float(row["INTPTLONG"]))
+solid = [q for p in route.values() for q in p[::3]] + [tuple(q) for q in leds]
+taken = [(1440, 890, 1900, 1070), (820, 1020, 1100, 1080)]  # title, view buttons
+names = []
+for name, sys_, text, dx, dy, anchor in LABELS:
+    i = idx[sys_, name]
+    x, y = (leds[2 * i][0] + leds[2 * i + 1][0]) / 2 + dx, (leds[2 * i][1] + leds[2 * i + 1][1]) / 2 + dy
+    names.append([text, round(x), round(y), anchor, own[i]])
+    w = len(text) * 8.6
+    x -= {"start": 0, "middle": w / 2, "end": w}[anchor]
+    taken.append((x, y - 14, x + w, y + 4))
+
+
+def fit(text, x, y, per, pad):
+    w = len(text) * per
+    for x0, y0 in ((x - w / 2, y + 4), (x + 8, y + 4), (x - w - 8, y + 4), (x - w / 2, y + 19), (x - w / 2, y - 10), (x + 16, y + 16),
+                   (x - w - 16, y - 8), (x + 16, y - 8), (x - w - 16, y + 16), (x + 22, y + 26), (x - w - 24, y - 18)):
+        b = (x0 - 3, y0 - 11, x0 + w + 3, y0 + 3)
+        if b[0] < 20 or b[2] > W - 20 or b[1] < 12 or b[3] > H - 12:
+            continue
+        if any(b[0] < c[2] + pad and c[0] - pad < b[2] and b[1] < c[3] + 5 and c[1] - 5 < b[3] for c in taken):
+            continue
+        if any(b[0] - 5 < p < b[2] + 5 and b[1] - 4 < q < b[3] + 4 for p, q in solid):
+            continue
+        taken.append(b)
+        return [text, round(x0), round(y0)]
+
+
+towns, missing = [], []
+for state, n in [("PA", x) for x in ("West Chester", "King of Prussia", "Phoenixville", "Chester", "Media", "Lansdale", "Levittown", "Ardmore")] + [("DE", "Wilmington"), ("NJ", "Camden"), ("NJ", "Cherry Hill Mall"), ("NJ", "Burlington")]:
+    at_ = spot_of.get((state, n))
+    got = at_ and fit(n.replace(" Mall", ""), *at_, 6.3, 12)
+    towns.append(got) if got else missing.append(n)
+signs = []
+for n, text, la, lo in [("I-95", "I-95", 39.83, -75.45), ("I-95", "I-95", 40.06, -74.98), ("I-76", "I-76", 40.04, -75.30), ("I-476", "I-476", 39.97, -75.36),
+                        ("I-476", "I-476", 40.27, -75.36), ("I-295", "I-295", 39.93, -74.97), ("I-295", "I-295", 39.80, -75.25),
+                        ("I-276", "Turnpike", 40.14, -75.17), ("New Jersey Tpke", "NJ Turnpike", 40.05, -74.75)]:
+    if not named.get(n):
+        missing.append(text + " (" + n + ")")
+        continue
+    x, y = project(la, lo)
+    for q in sorted(named[n], key=lambda q: math.dist(q, (x, y)))[:400:8]:
+        got = fit(text, q[0], q[1] - 12, 6, 10)
+        if got:
+            signs.append(got)
+            break
+    else:
+        missing.append(text)
+print("names", len(towns), "signs", len(signs), "left out", missing)
+
+assert own == [s["key"] for s in st], "colors differ from web/board.json"
+compact = lambda x: json.dumps(x, separators=(",", ":"))
+rows = lambda items: "[\n" + ",\n".join(map(compact, items)) + "\n]"
+with open("web/map.json", "w", encoding="utf-8", newline="\n") as f:
+    f.write('{"leds":%s,\n"tracks":%s,\n"ends":%s,\n"towns":%s,\n"signs":%s,\n"roads":%s,\n"water":%s}\n' % (
+        compact([[round(x, 1), round(y, 1)] for x, y in leds]), rows({"key": k, "d": d} for k, d in tracks),
+        rows(names), rows(towns), rows(signs), compact(roads), compact("".join(water))))

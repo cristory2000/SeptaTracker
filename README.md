@@ -7,7 +7,12 @@ SEPTA trains as lights on a circuit board, in your browser.
 
 Every line has two tracks, one for each direction, and trains keep right. Each train is a bright light with a short tail behind it. Point at a light for its station, direction and train.
 
-The board is shaped like a transit map, not drawn to scale. Rivers, roads and towns are placed by hand.
+## Two views
+
+Switch with the buttons at the bottom. The page remembers your choice, or add `#circuit` or `#map` to the address to pick one.
+
+- **Circuit:** 45-degree tracks like a circuit board. Rivers, roads and towns are placed by hand.
+- **Map:** real routes, rivers and highways. The middle is magnified and the whole map is about 20% wider than true, so the lights fit. A few stations are moved along their track.
 
 ## Run it
 
@@ -35,7 +40,10 @@ One Go program using only the standard library. The page is built into it.
 - `timetable.go` picks the SEPTA timetable in effect today and checks for new ones twice a day.
 - `hub.go` works out which lights are on and sends the page only what changed.
 - `rail.go` also works out each train's line and direction, which TrainView does not give.
-- `web/board.json` holds every station, light, line and track.
-- `tools/layout.py` sets the routes and colors, and rewrites `web/board.json`. You only need it, and Python, to change the board.
+- `web/board.json` holds every station and line, and the circuit view. `web/map.json` holds the map view.
+- `tools/layout.py` sets the circuit view's routes and the colors, and rewrites `web/board.json`.
+- `tools/realmap.py` builds `web/map.json` from SEPTA and US Census Bureau files.
+
+You only need the tools, and Python, to change the board.
 
 Run the tests with `go test`.

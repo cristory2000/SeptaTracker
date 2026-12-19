@@ -7,13 +7,19 @@
 :root{color-scheme:dark}
 html,body{height:100%}
 body{margin:0;background:#000;font:16px/1.4 Bahnschrift,"DIN Alternate","Arial Narrow",Arial,sans-serif;overflow:hidden}
-svg{display:block;width:100%;height:100%}
+svg{position:absolute;inset:0;width:100%;height:100%}
+#lights{pointer-events:none;will-change:transform}
+[data-view=center]{background:#b99b66}
+[data-view=center] text{fill:#3b2a17;font-family:"Palatino Linotype","Book Antiqua",Palatino,Georgia,serif}
+[data-view=center] .quiet{fill:#6b4d2a;font-style:italic}
+[data-view=center] .halo{paint-order:stroke;stroke:#dcc594;stroke-width:5;stroke-linejoin:round}
+[data-view=center] .led:hover .pad,[data-view=center] .led:focus-visible .pad{stroke:#000}
 text{fill:#f0eee9;font-size:17px}
 .name{font-size:44px;font-weight:600}
 .quiet{fill:#a3a09a}
 .river{fill:none;stroke:#0b1c29;stroke-linejoin:round}
 .road{fill:none;stroke:#2a2a2f;stroke-width:3;stroke-linejoin:round}
-.town{fill:#77757a;font-size:13px}
+.stop{font-size:12px;dominant-baseline:central;paint-order:stroke;stroke:#000;stroke-width:3;stroke-linejoin:round}
 .sign{fill:#5c5b61;font-size:12px}
 .water{fill:#41637a;font-size:13px}
 .led{cursor:pointer;outline:none}
@@ -23,45 +29,51 @@ text{fill:#f0eee9;font-size:17px}
 #views{position:fixed;left:50%;bottom:1.6vh;transform:translateX(-50%);display:flex;opacity:.55;transition:opacity .3s}
 #views:hover,#views:focus-within{opacity:1}
 #views button{font:inherit;font-size:max(13px,.8vw);padding:.3em 1.1em;color:#a3a09a;background:#000;border:1px solid #4a4030;cursor:pointer}
-#views button:first-child{border-radius:99px 0 0 99px;border-right:0}
+#views button+button{border-left:0}
+#views button:first-child{border-radius:99px 0 0 99px}
 #views button:last-child{border-radius:0 99px 99px 0}
 #views button[aria-pressed=true]{color:#f0eee9;background:#2b2415}
+[data-view=center] #views{opacity:.85}
+[data-view=center] #views button{color:#4a3419;background:#dcc594;border-color:#6b4d2a}
+[data-view=center] #views button[aria-pressed=true]{color:#f3e6c6;background:#5a3f20}
 #views button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){.lamp{transition:none}}
 </style></head><body>
 <svg id="board" viewBox="0 0 1920 1080" role="group" aria-label="Philadelphia rail network with two tracks per line, lit by trains"></svg>
-<div id="views" role="group" aria-label="View"><button type="button" data-view="circuit">Circuit</button><button type="button" data-view="map">Map</button></div>
+<svg id="lights" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
+<div id="views" role="group" aria-label="View"><button type="button" data-view="circuit">Circuit</button><button type="button" data-view="map">Map</button><button type="button" data-view="center">Center City</button></div>
 <script type="module">
-const [board, map] = await Promise.all(["board.json", "map.json"].map(async f => (await fetch(f)).json()));
+const [board, map, center, names] = await Promise.all(["board.json", "map.json", "center.json", "names.json"].map(async f => (await fetch(f)).json()));
 const { stations, core } = board;
 const W = 1920, H = 1080;
 const svg = document.getElementById("board");
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 // Colors. board.json names one of these for every station, line and track.
-const hue = {
+const neon = {
   rail: "#ffe2a0", green: "#2fe68a", violet: "#a487ff", teal: "#1fe0d4", yellow: "#ffd633", lime: "#b4f03c",
   magenta: "#ee62ff", red: "#ff4b3e", pink: "#ff6aa9", L: "#3fa4ff", B: "#ff8420",
 };
+const ink = {
+  rail: "#4a3419", green: "#1f7040", violet: "#5d3a96", teal: "#0d7074", yellow: "#b98a00", lime: "#6f8410",
+  magenta: "#a0257c", red: "#b3221b", pink: "#cc4a74", L: "#1b4fa5", B: "#d2570c",
+};
+let hue = neon; // the colors of the view on screen
 const mix = (a, b, f) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - f) + parseInt(b.slice(i, i + 2), 16) * f).toString(16).padStart(2, "0")).join("");
 const dark = (k, f) => mix(hue[k], "#000000", f), light = (k, f) => mix(hue[k], "#ffffff", f);
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
-const glows = Object.entries(hue).map(([k, c]) => `<radialGradient id="g${k}"><stop offset="0" stop-color="${light(k, .5)}" stop-opacity=".95"/><stop offset=".25" stop-color="${c}" stop-opacity=".6"/><stop offset=".6" stop-color="${c}" stop-opacity=".16"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("");
+const glows = () => Object.entries(hue).map(([k, c]) => `<radialGradient id="g${k}"><stop offset="0" stop-color="${light(k, .5)}" stop-opacity=".95"/><stop offset=".25" stop-color="${c}" stop-opacity=".6"/><stop offset=".6" stop-color="${c}" stop-opacity=".16"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("");
+// A streak fades with distance from its train, so it can follow a curve.
+const fades = () => Object.entries(hue).map(([k, c]) => `<radialGradient id="f${k}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${view.tail?.[0] ?? 34}"><stop offset="0" stop-color="${view.lampHTML ? c : light(k, .6)}"/><stop offset=".45" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("");
 const write = (cls, list) => list.map(([t, x, y, a = "start"]) => `<text class="${cls}" x="${x}" y="${y}" text-anchor="${a}">${esc(t)}</text>`).join("");
 
-// Two ways to draw the same board. Light numbers mean the same thing in both.
+// Three ways to draw the same board. Light numbers mean the same thing in all.
 const views = {
   // 45-degree tracks, with rivers, highways and towns placed by hand to suit them.
   circuit: {
     leds: stations.flatMap(s => s.leds), tracks: board.tracks, line: 2.4, pad: 3.7, lamp: 1,
-    ends: [
-      ["Doylestown", 1112, 81, "start", "green"], ["Warminster", 1362, 86, "start", "yellow"], ["West Trenton", 1762, 151, "start", "violet"],
-      ["Trenton", 1780, 214, "middle", "pink"], ["Fox Chase", 1390, 280, "start", "teal"], ["Frankford", 1420, 376, "start", "L"],
-      ["Chestnut Hill West", 898, 268, "end", "red"], ["Chestnut Hill East", 1020, 251, "start", "lime"], ["Norristown", 618, 262, "end", "magenta"],
-      ["Cynwyd", 838, 472, "end", "lime"], ["Thorndale", 130, 624, "middle", "green"], ["Wawa", 348, 738, "end", "yellow"],
-      ["Newark", 203, 1008, "end", "teal"], ["Airport", 778, 916, "end", "violet"], ["69th St", 668, 659, "end", "L"], ["NRG Station", 1112, 886, "start", "B"],
-    ],
+    ends: names.ends, names: names.circuit,
     background: () => `<path class="river" stroke-width="18" d="M151 0L480 329H790L870 409H905L995 499V700L940 755V950"/>`
     + `<path class="river" stroke-width="28" d="M1704 -20V216L1758 270H1830L1850 290V340L1660 530H1500L1340 690V810L1200 950H880L780 1050H330L270 1110"/>`
     + [
@@ -73,19 +85,69 @@ const views = {
     ].map(d => `<path class="road" d="${d}"/>`).join("")
     + write("water", [["Schuylkill", 545, 334, "middle"], ["Delaware", 1030, 955, "middle"]])
     + write("sign", [["I-95", 80, 952], ["I-95", 1500, 496], ["I-76", 1220, 858], ["I-476", 568, 620], ["I-476", 783, 60],
-  ["Turnpike", 400, 364, "middle"], ["Turnpike", 1400, 178, "middle"], ["I-295", 1110, 1003, "middle"]])
-    + write("town", [["King of Prussia", 600, 360, "end"], ["Lansdale", 841, 112, "end"], ["Camden", 1362, 776], ["Cherry Hill", 1445, 790],
-  ["Wilmington", 344, 985, "middle"], ["Chester", 552, 950], ["Media", 446, 714, "middle"], ["West Chester", 300, 672, "middle"],
-  ["Paoli", 322, 534, "end"], ["Ardmore", 710, 480], ["Levittown", 1738, 306, "end"], ["Bensalem", 1500, 310, "middle"],
-  ["Burlington", 1800, 525], ["Phoenixville", 335, 215, "end"], ["Pottstown", 180, 64, "end"], ["Center City", 1010, 602], ["South Philly", 1112, 776]]),
+  ["Turnpike", 400, 364, "middle"], ["Turnpike", 1400, 178, "middle"], ["I-295", 1110, 1003, "middle"]]),
   },
   // Real routes, rivers and highways, magnified in the middle. Made by tools/realmap.py.
   map: {
-    leds: map.leds, tracks: map.tracks, ends: map.ends, line: 2, pad: 3.2, lamp: .95,
+    leds: map.leds, tracks: map.tracks, ends: map.ends, names: names.map, line: 2, pad: 3.2, lamp: .95,
     background: () => `<radialGradient id="fade" gradientUnits="userSpaceOnUse" cx="930" cy="560" r="1000" gradientTransform="translate(930 560) scale(1 .75) translate(-930 -560)"><stop offset=".62" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000"/></radialGradient>`
     + `<path d="${map.water}" fill="#0d2333" stroke="#0d2333" stroke-width="1.6" stroke-linejoin="round"/><path class="road" style="stroke-width:2.2" d="${map.roads}"/>`
-    + `<rect width="${W}" height="${H}" fill="url(#fade)"/>` + write("town", map.towns) + write("sign", map.signs),
+    + `<rect width="${W}" height="${H}" fill="url(#fade)"/>` + write("sign", map.signs),
   },
+};
+
+function random(seed) { // the same trees every time
+  return () => {
+    seed = seed + 0x6D2B79F5 | 0;
+    let t = Math.imul(seed ^ seed >>> 15, 1 | seed);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+// Center City: true to scale, on aged paper, after Thomas Holme's 1682 plan of the city.
+const PAPER = "#dcc594", SEPIA = "#4a3419";
+// Where each station's name goes: offset and anchor.
+const beside = {
+  L: [0, 32, "middle"], B: [20, 5, "start"], R: [0, -20, "middle"],
+  "L:15th St/City Hall": [-14, 32, "end"], "B:15th St/City Hall": null, "B:8th-Market": null, "B:Broad-Spring Garden": [-20, 5, "end"], "R:Penn Medicine Station": [-20, 5, "end"],
+};
+function plan() {
+  const r = random(1682), both = (d, w, edge) => `<path d="${d}" fill="none" stroke="${SEPIA}" stroke-opacity="${edge}" stroke-width="${w + 1.5}" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${PAPER}" stroke-width="${w}" stroke-linejoin="round"/>`;
+  let o = `<radialGradient id="age" gradientUnits="userSpaceOnUse" cx="960" cy="520" r="1180"><stop offset=".45" stop-color="#8a5a22" stop-opacity="0"/><stop offset="1" stop-color="#5f3810" stop-opacity=".6"/></radialGradient>`
+    + `<pattern id="waves" width="46" height="13" patternUnits="userSpaceOnUse"><rect width="46" height="13" fill="#b3b08c"/><path d="M2 4q5-3 10 0t10 0M25 10q5-3 10 0t10 0" fill="none" stroke="#4b5a55" stroke-opacity=".5"/></pattern>`
+    + `<rect width="${W}" height="${H}" fill="#d0b580"/>`
+    + `<path d="${center.water}" fill="none" stroke="${SEPIA}" stroke-width="4" stroke-linejoin="round"/><path d="${center.water}" fill="url(#waves)" stroke="#b3b08c" stroke-width="1"/>`
+    + both(center.grid, 2.6, .5) + both(center.main, 6, .75);
+  for (const [name, x, y] of center.squares) {
+    o += `<rect x="${x - 25}" y="${y - 25}" width="50" height="50" fill="#a9ac70" stroke="${SEPIA}" stroke-width="1.5"/>`;
+    for (let n = 0; n < 16; n++) o += `<circle cx="${x - 18 + n % 4 * 12 + r() * 3 - 1.5}" cy="${y - 18 + (n >> 2) * 12 + r() * 3 - 1.5}" r="4" fill="#7c8a4c" stroke="#3f4a22" stroke-width=".8"/>`;
+    o += `<text class="halo" x="${x}" y="${name === "Franklin" ? y - 32 : y + 41}" text-anchor="middle" style="font-size:13px;font-style:italic">${name} Sq.</text>`;
+  }
+  for (const [name, x, y] of center.streets) o += `<text class="halo" x="${x}" y="${y}" text-anchor="middle" style="font-size:11.5px;font-style:italic;stroke-width:4">${name}</text>`;
+  for (const [name, x, y] of center.areas) o += `<text class="halo" x="${x}" y="${y}" text-anchor="middle" style="font-size:15px;letter-spacing:.22em;fill:#7a5526">${name.toUpperCase()}</text>`;
+  o += `<rect width="${W}" height="${H}" fill="url(#age)"/>`;
+  for (const { d } of center.tracks) o += `<path d="${d}" fill="none" stroke="${PAPER}" stroke-width="7"/>`;
+  return o;
+}
+views.center = {
+  hue: ink, motto: "after Thomas Holme's plan of 1682", leds: center.leds, tracks: center.tracks, line: 2.4, pad: 5, padFill: PAPER, lamp: 1, rings: false, background: plan,
+  track: k => hue[k], label: () => "#3b2a17", tail: [46, 8],
+  ends: center.stations.flatMap(([i, x, y, key]) => {
+    const { name, sys } = stations[i], put = `${sys}:${name}` in beside ? beside[`${sys}:${name}`] : beside[sys];
+    return put ? [[name.replace(/^Gray |\/Independence Hall$/, "").replace("Drexel Station at", "Drexel,"), x + put[0], y + put[1], put[2], key]] : []; // null: named once already
+  }),
+  title: () => {
+    const x = 60, y = H - 250;
+    let o = `<rect x="18" y="18" width="${W - 36}" height="${H - 36}" fill="none" stroke="${SEPIA}" stroke-width="5"/><rect x="27" y="27" width="${W - 54}" height="${H - 54}" fill="none" stroke="${SEPIA}" stroke-width="1.2"/>`
+      + `<rect x="${x}" y="${y}" width="470" height="190" fill="#e3cf9f" stroke="${SEPIA}" stroke-width="3"/><rect x="${x + 7}" y="${y + 7}" width="456" height="176" fill="none" stroke="${SEPIA}"/>`
+      + `<text x="${x + 235}" y="${y + 38}" text-anchor="middle" style="font-style:italic">A Portraiture of the City of</text><text class="name" x="${x + 235}" y="${y + 84}" text-anchor="middle">Philadelphia</text>`
+      + `<path d="M${x + 100} ${y + 102}h270" stroke="${SEPIA}"/>`;
+    ["green", "teal", "violet", "magenta", "pink", "red", "yellow", "lime"].forEach((k, i) => o += `<circle cx="${x + 34 + i * 11}" cy="${y + 124}" r="4.5" fill="${ink[k]}"/>`);
+    o += `<text x="${x + 124}" y="${y + 130}">Regional Rail</text>`;
+    for (const [t, k, dx] of [["the L", "L", 272], ["the B", "B", 364]]) o += `<circle cx="${x + dx}" cy="${y + 124}" r="7" fill="${ink[k]}"/><text x="${x + dx + 15}" y="${y + 130}">${t}</text>`;
+    return o + `<text id="read" class="quiet" x="${x + 235}" y="${y + 163}" text-anchor="middle" aria-live="polite" style="font-size:15px"></text>`;
+  },
+  lampHTML: (g, c) => `<circle class="ping" r="7" fill="none" stroke="${c}" stroke-width="1.5" opacity="0"/><path d="M11 0Q12 5 8 8T0 11Q-6 12-8 8T-11 0Q-12-6-8-8T0-11Q5-12 8-8T11 0Z" fill="${c}" stroke="${dark(g, .45)}" stroke-width="1"/><circle r="6.6" fill="none" stroke="${light(g, .45)}" stroke-width="1.2"/><circle r="2.4" fill="${light(g, .7)}"/>`,
 };
 
 // Two lights per station: 2*i runs with the station's heading, 2*i+1 against it.
@@ -94,46 +156,108 @@ const labels = stations.flatMap(({ name, sys }, i) => [0, 1].map(side =>
   `${name}, ${core.includes(i) ? ["toward Temple", "toward 30th Street"][side] : ways[sys][side]}`));
 const layer = k => k === "rail" ? 0 : k === "shared" ? 2 : 1; // "shared" is a stretch that two lines use, drawn over both
 
-function drawing({ leds, tracks, ends, line, pad, background }) {
-  let o = `<defs>${glows}</defs>` + background();
-  for (const [x, y] of [[34, 34], [W - 34, 34], [34, H - 34], [W - 34, H - 34]])
+function drawing({ leds, tracks, ends, names = [], line, pad, padFill = "#000", rings = true, track, label, title, background }) {
+  let o = `<defs>${glows()}${fades()}</defs>` + background();
+  if (rings) for (const [x, y] of [[34, 34], [W - 34, 34], [34, H - 34], [W - 34, H - 34]])
     o += `<circle cx="${x}" cy="${y}" r="10" fill="#000" stroke="#80682f" stroke-width="5"/>`;
   for (const { key, d } of tracks.toSorted((a, b) => layer(a.key) - layer(b.key))) {
     if (key === "shared") o += `<path d="${d}" fill="none" stroke="#000" stroke-width="${line + 1.4}"/>`;
-    o += `<path d="${d}" fill="none" stroke="${layer(key) === 1 ? dark(key, .5) : dark("rail", .6)}" stroke-width="${line}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    o += `<path d="${d}" fill="none" stroke="${track ? track(key) : layer(key) === 1 ? dark(key, .5) : dark("rail", .6)}" stroke-width="${line}" stroke-linejoin="round" stroke-linecap="round"/>`;
   }
-  leds.forEach(([x, y], i) => {
-    o += `<g class="led" tabindex="0" role="button" aria-label="${esc(labels[i])}" data-i="${i}"><circle cx="${x}" cy="${y}" r="6" fill="transparent"/><circle class="pad" cx="${x}" cy="${y}" r="${pad}" fill="#000" stroke="${dark(stations[i >> 1].key, .22)}" stroke-width="1.1"/></g>`;
+  leds.forEach((spot, i) => {
+    if (!spot) return; // outside this view
+    const [x, y] = spot;
+    o += `<g class="led" tabindex="0" role="button" aria-label="${esc(labels[i])}" data-i="${i}"><circle cx="${x}" cy="${y}" r="6" fill="transparent"/><circle class="pad" cx="${x}" cy="${y}" r="${pad}" fill="${padFill}" stroke="${dark(stations[i >> 1].key, .22)}" stroke-width="1.1"/></g>`;
   });
-  for (const [t, x, y, a, k] of ends) o += `<text x="${x}" y="${y}" text-anchor="${a}" style="fill:${light(k, .45)}">${t}</text>`;
+  for (const [t, x, y, a, turn, k] of names) o += `<text class="stop" transform="translate(${x} ${y}) rotate(${turn})" text-anchor="${a}" style="fill:${mix(light(k, .6), "#000000", .18)}">${esc(t)}</text>`;
+  for (const [t, x, y, a, k] of ends) o += `<text x="${x}" y="${y}" text-anchor="${a}" ${title ? 'class="halo"' : ""} style="fill:${label ? label(k) : light(k, .45)}">${esc(t)}</text>`;
+  if (title) return o + title();
   o += `<text class="name" x="${W - 84}" y="${H - 112}" text-anchor="end">Philadelphia</text>`;
   ["green", "teal", "violet", "magenta", "pink", "red", "yellow", "lime"].forEach((k, i) => o += `<circle cx="${W - 436 + i * 15}" cy="${H - 80}" r="5" fill="${hue[k]}"/>`);
   o += `<text x="${W - 312}" y="${H - 74}">Regional Rail</text>`;
   for (const [k, d] of [["L", 178], ["B", 118]])
     o += `<circle cx="${W - d}" cy="${H - 80}" r="6" fill="${hue[k]}"/><text x="${W - d + 13}" y="${H - 74}">${k}</text>`;
   o += `<text id="read" class="quiet" x="${W - 84}" y="${H - 42}" text-anchor="end" aria-live="polite"></text>`;
-  return o + `<g id="tails"></g><g id="heads"></g>`;
+  return o;
 }
 
-const now = labels.map(() => null); // what each light shows: {k: color, t: text, n: tail step}
+const now = labels.map(() => null); // the train at each light: {k: color, t: text}
 const lamps = labels.map(() => null);
-let view, read, tails, heads;
+const lights = document.getElementById("lights");
+let view, read;
 let note = "Connecting", picked = -1;
 
 function caption() {
-  read.textContent = picked < 0 ? note : labels[picked] + (now[picked]?.t ? ": " + now[picked].t : "");
+  read.textContent = picked < 0 ? note || view.motto || "" : labels[picked] + (now[picked]?.t ? ": " + now[picked].t : "");
 }
 
-function drawLamp(i, { k, n = 0 }) {
-  const c = hue[k] ?? hue.rail, g = hue[k] ? k : "rail";
+// The track behind a train, as points back from light i. A station's two lights sit on either
+// side of its track and trains keep right, so the line between them gives the direction.
+function behind(i, k, long) {
+  const here = view.leds[i], other = view.leds[i ^ 1], gap = Math.hypot(here[0] - other[0], here[1] - other[1]);
+  const ahead = [(here[1] - other[1]) / gap, (other[0] - here[0]) / gap];
+  view.lines ??= view.tracks.map(({ key, d }) => ({ key, points: d.slice(1).split("L").map(p => p.split(" ").map(Number)) }));
+  let best = { score: 0, way: [here], length: 0 };
+  for (const { key, points } of view.lines) {
+    let near = 2.5, at = -1; // the piece of this track the light is on, if any
+    for (let n = 1; n < points.length; n++) {
+      const [ax, ay] = points[n - 1], [bx, by] = points[n], dx = bx - ax, dy = by - ay;
+      const f = Math.max(0, Math.min(1, ((here[0] - ax) * dx + (here[1] - ay) * dy) / (dx * dx + dy * dy || 1)));
+      const off = Math.hypot(here[0] - ax - f * dx, here[1] - ay - f * dy);
+      if (off < near) [near, at] = [off, n];
+    }
+    if (at < 0) continue;
+    for (const step of [-1, 1]) {
+      const way = [here];
+      let length = 0;
+      for (let n = step < 0 ? at - 1 : at; n >= 0 && n < points.length && length < long; n += step) {
+        const [x, y] = way.at(-1), [tx, ty] = points[n], d = Math.hypot(tx - x, ty - y);
+        if (d < .5) continue;
+        const f = Math.min(1, (long - length) / d);
+        way.push([x + (tx - x) * f, y + (ty - y) * f]);
+        length += d * f;
+      }
+      const [x, y] = way.find(p => Math.hypot(p[0] - here[0], p[1] - here[1]) > 4) ?? here;
+      if ((x - here[0]) * ahead[0] + (y - here[1]) * ahead[1] >= 0) continue; // that way is forward
+      const score = length + (key === k ? 5 : 0); // where lines meet, prefer the train's own
+      if (score > best.score) best = { score, way, length };
+    }
+  }
+  const { way, length } = best, short = long * .65 - length;
+  if (short > 0) { // the track ends here: run on a little, so the direction still shows
+    const [x, y] = way.at(-1);
+    way.push([x - ahead[0] * short, y - ahead[1] * short]);
+  }
+  return way.map(([x, y]) => [(x - here[0]) / view.lamp, (y - here[1]) / view.lamp]);
+}
+
+// A streak along those points, narrowing to nothing.
+function streak(way, half) {
+  const points = way.slice(0, 1);
+  for (let n = 1; n < way.length; n++) {
+    const [ax, ay] = way[n - 1], [bx, by] = way[n], pieces = Math.ceil(Math.hypot(bx - ax, by - ay) / 3);
+    for (let p = 1; p <= pieces; p++) points.push([ax + (bx - ax) * p / pieces, ay + (by - ay) * p / pieces]);
+  }
+  const left = [], right = [], last = points.length - 1;
+  points.forEach(([x, y], n) => {
+    const a = points[Math.max(0, n - 1)], b = points[Math.min(last, n + 1)], d = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+    const w = half * (1 - n / last), sx = (a[1] - b[1]) / d * w, sy = (b[0] - a[0]) / d * w;
+    left.push(`${(x + sx).toFixed(1)} ${(y + sy).toFixed(1)}`);
+    right.unshift(`${(x - sx).toFixed(1)} ${(y - sy).toFixed(1)}`);
+  });
+  return "M" + left.concat(right).join("L") + "Z";
+}
+
+// A train is a bright light with a streak behind it, like a comet.
+function drawLamp(i, { k }) {
+  const g = hue[k] ? k : "rail", c = hue[g], [long, half] = view.tail ?? [34, 4.2];
   const lamp = lamps[i] ??= document.createElementNS("http://www.w3.org/2000/svg", "g");
+  lamp.setAttribute("class", "lamp");
   lamp.setAttribute("transform", `translate(${view.leds[i]}) scale(${view.lamp})`);
-  lamp.innerHTML = n === 0
-    ? `<circle r="24" fill="url(#g${g})"/><circle class="ping" r="5" fill="none" stroke="${c}" stroke-width="1.5" opacity="0"/><circle r="4.4" fill="${light(g, .8)}"/>`
-    : n === 1
-      ? `<circle r="12" fill="url(#g${g})" opacity=".45"/><circle r="3.6" fill="${c}" opacity=".75"/>`
-      : `<circle r="3.4" fill="${c}" opacity=".38"/>`;
-  (n === 0 ? heads : tails).append(lamp);
+  const tail = `<path d="${streak(behind(i, k, long), half)}" fill="url(#f${g})"/>`;
+  lamp.innerHTML = tail + (view.lampHTML?.(g, c)
+    ?? `<circle r="18" fill="url(#g${g})"/><circle class="ping" r="5" fill="none" stroke="${c}" stroke-width="1.5" opacity="0"/><circle r="4.6" fill="${light(g, .85)}"/>`);
+  lights.append(lamp);
   return lamp;
 }
 
@@ -141,15 +265,16 @@ function set(i, next, quiet) {
   if (!(i in now)) return;
   const was = now[i];
   now[i] = next;
+  if (!view.leds[i]) return; // outside this view
   if (!next) {
     lamps[i]?.classList.remove("on");
     return;
   }
-  if (!was || was.k !== next.k || (was.n ?? 0) !== (next.n ?? 0)) {
+  if (!was || was.k !== next.k) {
     const lamp = drawLamp(i, next);
     lamp.getBoundingClientRect(); // settle the start of the fade
     lamp.classList.add("on");
-    if (!next.n && !quiet && !still) // a train has just arrived here
+    if (!quiet && !still) // a train has just arrived here
       lamp.querySelector(".ping").animate([{ transform: "scale(1)", opacity: .9 }, { transform: "scale(4.5)", opacity: 0 }], { duration: 1100, easing: "ease-out" });
   }
 }
@@ -158,10 +283,13 @@ function set(i, next, quiet) {
 const buttons = [...document.querySelectorAll("#views button")];
 function show(name) {
   view = views[name];
+  hue = view.hue ?? neon;
+  document.body.dataset.view = name;
   svg.innerHTML = drawing(view);
-  [read, tails, heads] = ["#read", "#tails", "#heads"].map(q => svg.querySelector(q));
+  read = svg.querySelector("#read");
+  lights.replaceChildren();
   lamps.fill(null);
-  now.forEach((what, i) => { if (what) drawLamp(i, what).classList.add("on"); });
+  now.forEach((what, i) => { if (what && view.leds[i]) drawLamp(i, what).classList.add("on"); });
   for (const b of buttons) b.setAttribute("aria-pressed", b.dataset.view === name);
   picked = -1;
   caption();
@@ -171,14 +299,14 @@ for (const b of buttons) b.addEventListener("click", () => {
   show(b.dataset.view);
   localStorage.setItem("view", b.dataset.view);
   history.replaceState(null, "", location.pathname); // drop a #view from the address, so the choice sticks
-  if (!still) svg.animate([{ opacity: 0 }, { opacity: 1 }], 500);
+  if (!still) for (const layer of document.querySelectorAll("svg")) layer.animate([{ opacity: 0 }, { opacity: 1 }], 500);
 });
 
 const pick = e => { picked = Number(e.target.closest(".led")?.dataset.i ?? -1); caption(); };
 for (const type of ["click", "mouseover", "focusin"]) svg.addEventListener(type, pick);
 svg.addEventListener("mouseleave", () => { picked = -1; caption(); });
 
-// An address ending in #circuit or #map wins over the remembered choice.
+// An address ending in #circuit, #map or #center wins over the remembered choice.
 show([location.hash.slice(1), localStorage.getItem("view")].find(v => Object.hasOwn(views, v)) ?? "map");
 
 const events = new EventSource("events");

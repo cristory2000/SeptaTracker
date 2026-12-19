@@ -5,14 +5,15 @@ SEPTA trains as lights on a circuit board, in your browser.
 - **Regional Rail:** live trains from SEPTA's TrainView, in a color for each line. Lines on opposite sides of the city share colors, and tracks used by several lines are gold.
 - **L (blue) and B (orange):** trains due by SEPTA's timetable. SEPTA does not publish live positions for them, so delays and cancellations do not show.
 
-Every line has two tracks, one for each direction, and trains keep right. Each train is a bright light with a short tail behind it. Point at a light for its station, direction and train.
+Every line has two tracks, one for each direction, and trains keep right. Each train is a bright light with a streak fading out behind it, so the bright end is the front. With a mouse, point at a light for its destination and any delay.
 
-## Two views
+## Three views
 
-Switch with the buttons at the bottom. The page remembers your choice, or add `#circuit` or `#map` to the address to pick one.
+Switch with the buttons at the bottom. The page remembers your choice, or add `#circuit`, `#map` or `#center` to the address to pick one.
 
-- **Circuit:** 45-degree tracks like a circuit board. Rivers, roads and towns are placed by hand.
+- **Circuit:** 45-degree tracks like a circuit board. Rivers and roads are placed by hand.
 - **Map:** real routes, rivers and highways. The middle is magnified and the whole map is about 20% wider than true, so the lights fit. A few stations are moved along their track.
+- **Center City:** a close-up with the real street grid, drawn like Thomas Holme's 1682 plan of Philadelphia. It is true to scale and turned so Broad Street runs straight up. Only trains in this area show.
 
 ## Run it
 
@@ -40,9 +41,10 @@ One Go program using only the standard library. The page is built into it.
 - `timetable.go` picks the SEPTA timetable in effect today and checks for new ones twice a day.
 - `hub.go` works out which lights are on and sends the page only what changed.
 - `rail.go` also works out each train's line and direction, which TrainView does not give.
-- `web/board.json` holds every station and line, and the circuit view. `web/map.json` holds the map view.
+- `web/board.json` holds every station and line, and the circuit view. `web/map.json` holds the map view, and `web/center.json` holds Center City. `web/names.json` holds the station names for the first two views.
 - `tools/layout.py` sets the circuit view's routes and the colors, and rewrites `web/board.json`.
-- `tools/realmap.py` builds `web/map.json` from SEPTA and US Census Bureau files.
+- `tools/realmap.py` builds `web/map.json` and `web/center.json` from SEPTA and US Census Bureau files.
+- `tools/names.py` finds room for the station names. Run it after either of the others.
 
 You only need the tools, and Python, to change the board.
 

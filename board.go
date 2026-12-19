@@ -16,9 +16,6 @@ const (
 	sysB    = "B"
 )
 
-// tailLen is how many dimmer lights follow a train.
-const tailLen = 2
-
 // Station is one stop. It has two lights: 2*i runs with the station's heading
 // and 2*i+1 against it. The heading is away from Center City on Regional Rail,
 // east on the L and south on the B. Inside Center City it is toward Temple.
@@ -49,11 +46,10 @@ type Board struct {
 	byNormal map[string]int // Regional Rail only
 }
 
-// Light is one lit light. Tail is 0 for the train itself.
+// Light is one lit light, which always means a train is there.
 type Light struct {
 	Key  string `json:"k"`
 	Text string `json:"t,omitempty"`
-	Tail int    `json:"n,omitempty"`
 }
 
 // Lights maps light number to what it shows.
@@ -114,29 +110,15 @@ func (b *Board) led(l *Line, step int, forward bool) int {
 	return 2*s + 1
 }
 
-// show lights a train and its tail. Trains always win over tails.
+// show lights a train. Trains at the same light share it.
 func (b *Board) show(out Lights, l *Line, step int, forward bool, text string) {
-	back := -1
-	if !forward {
-		back = 1
-	}
-	head := b.led(l, step, forward)
-	if old, ok := out[head]; ok && old.Tail == 0 {
+	i := b.led(l, step, forward)
+	if old, ok := out[i]; ok {
 		old.Text = join(old.Text, text)
-		out[head] = old
-	} else {
-		out[head] = Light{Key: l.Key, Text: text}
+		out[i] = old
+		return
 	}
-	for n := 1; n <= tailLen; n++ {
-		step += back
-		if step < 0 || step >= len(l.Path) {
-			return
-		}
-		i := b.led(l, step, forward)
-		if old, ok := out[i]; !ok || old.Tail > n {
-			out[i] = Light{Key: l.Key, Tail: n}
-		}
-	}
+	out[i] = Light{Key: l.Key, Text: text}
 }
 
 // join adds s to a "; " list unless it is already there.

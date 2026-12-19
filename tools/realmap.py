@@ -1,7 +1,8 @@
-"""Lay out the map view from real map data.
+"""Lay out the map and Center City views from real map data.
 
-Reads stations and lines from web/board.json and writes web/map.json. Tracks
-come from SEPTA's timetable files; rivers, highways and towns come from the
+Reads stations and lines from web/board.json and writes web/map.json and
+web/center.json. Tracks
+come from SEPTA's timetable files; rivers, streets and towns come from the
 US Census Bureau (public domain). Files are downloaded into the folder you
 name, about 50 MB, and reused next time:
 
@@ -19,6 +20,8 @@ FILES = {"gtfs_public.zip": "https://github.com/septadev/GTFS/releases/latest/do
          "places.zip": "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_place_national.zip"}
 for county in "42101 42017 42091 42045 42029 42011 34007 34005 34015 34021 34033 34019 10003".split():
     FILES["water_%s.zip" % county] = TIGER + "/AREAWATER/tl_2024_%s_areawater.zip" % county
+for county in ("42101", "34007"):
+    FILES["streets_%s.zip" % county] = TIGER + "/ROADS/tl_2024_%s_roads.zip" % county
 os.makedirs(folder, exist_ok=True)
 for name, url in FILES.items():
     f = os.path.join(folder, name)
@@ -133,7 +136,7 @@ def nearest(p, d, q, lo=0.0):
 
 
 # SEPTA's own track shapes: the longest common one for each route.
-shape = {}
+shape, real = {}, {}
 for name, want in (("google_rail.zip", None), ("google_bus.zip", {"L1", "B1", "B3"})):
     z = zipfile.ZipFile(io.BytesIO(gtfs.read(name)))
     table = lambda f: csv.DictReader(io.TextIOWrapper(z.open(f), encoding="utf-8-sig"))
@@ -147,7 +150,8 @@ for name, want in (("google_rail.zip", None), ("google_bus.zip", {"L1", "B1", "B
         if p["shape_id"] in pick:
             raw[pick[p["shape_id"]]].append((int(p["shape_pt_sequence"]), float(p["shape_pt_lat"]), float(p["shape_pt_lon"])))
     for r, p in raw.items():
-        shape[r] = [project(a, b) for _, a, b in sorted(p)]
+        real[r] = [(a, b) for _, a, b in sorted(p)]
+        shape[r] = [project(*q) for q in real[r]]
 
 idx = {(s["sys"], s["name"]): i for i, s in enumerate(st)}
 G, SUB, JEF, TEM, NB, WJ, FR, MP, EP, JK, GL, PM = (idx["R", n] for n in (
@@ -424,3 +428,97 @@ with open("web/map.json", "w", encoding="utf-8", newline="\n") as f:
     f.write('{"leds":%s,\n"tracks":%s,\n"ends":%s,\n"towns":%s,\n"signs":%s,\n"roads":%s,\n"water":%s}\n' % (
         compact([[round(x, 1), round(y, 1)] for x, y in leds]), rows({"key": k, "d": d} for k, d in tracks),
         rows(names), rows(towns), rows(signs), compact(roads), compact("".join(water))))
+
+
+# The Center City view: true to scale, and turned so Broad Street runs straight up.
+SCALE, MX, MY, ROOM = 290, 1015, 548, 10  # pixels per km, City Hall on screen, half the gap between tracks
+flat = lambda la, lo: ((lo - LON) * 111.32 * math.cos(math.radians(LAT)), -(la - LAT) * 110.57)
+south = [i for i in path["Broad Street Line"] if 39.925 < st[i]["lat"] < 39.97]
+u, v = (flat(st[i]["lat"], st[i]["lon"]) for i in (south[0], south[-1]))
+turn = math.atan2(v[0] - u[0], v[1] - u[1])
+
+
+def close(la, lo):
+    x, y = flat(la, lo)
+    return MX + SCALE * (x * math.cos(turn) - y * math.sin(turn)), MY + SCALE * (x * math.sin(turn) + y * math.cos(turn))
+
+
+inside = lambda q, m: -m < q[0] < W + m and -m < q[1] < H + m
+cleds, ctracks, cnames, drawn = [None] * (2 * len(st)), [], [], []
+for name, key, r, start, ss in branches:
+    p = [close(*q) for q in real[r]]
+    ends_ = ([start] if start is not None else []) + ss
+    d = measure(p)
+    a, b = (nearest(p, d, close(st[i]["lat"], st[i]["lon"]))[1] for i in (ends_[0], ends_[-1]))
+    if a > b:
+        p = p[::-1]; d = measure(p); a, b = d[-1] - a, d[-1] - b
+    p = [at(p, d, a + 4 * i) for i in range(int((b - a) / 4) + 1)]
+    near_ = [i for i, q in enumerate(p) if inside(q, 60)]
+    if len(near_) < 2:
+        continue
+    p = smooth(p[near_[0]:near_[-1] + 1], 4)
+    d = measure(p)
+    for s in ss:
+        h = close(st[s]["lat"], st[s]["lon"])
+        if not inside(h, -25):
+            continue
+        t = nearest(p, d, h)[1]
+        if st[s]["sys"] == "B" and st[s]["name"] == "8th-Market":  # right on top of the L station
+            t = d[-1] - 34
+        a, b, c = at(p, d, t - 5), at(p, d, t + 5), at(p, d, t)
+        q = math.dist(a, b) or 1
+        n = (-(b[1] - a[1]) / q * ROOM, (b[0] - a[0]) / q * ROOM)
+        cleds[2 * s] = [round(c[0] + n[0], 1), round(c[1] + n[1], 1)]
+        cleds[2 * s + 1] = [round(c[0] - n[0], 1), round(c[1] - n[1], 1)]
+        cnames.append([s, round(c[0]), round(c[1]), key])
+    k = 0  # skip the part already drawn for another branch
+    if start is not None and key not in ("L", "B"):
+        while k < len(p) and any(nearest(q, e, p[k])[0] < 7 for q, e in drawn):
+            k += 1
+    if key not in ("L", "B"):
+        drawn.append((p, d))
+    if len(p) - k > 2:
+        for o in (ROOM, -ROOM):
+            ctracks.append([own[ss[0]] if key in ("L", "B") else "rail", draw(simplify(side(p, o)[max(0, k - 1):], .3))])
+
+grid, big, found = [], [], defaultdict(list)
+for f in ("streets_42101.zip", "streets_34007.zip"):
+    for rec, parts in shapes(f, lambda r, b: r["MTFCC"] in ("S1100", "S1200", "S1400") and b[2] > -75.23 and b[0] < -75.10 and b[3] > 39.92 and b[1] < 39.985):
+        (grid if rec["MTFCC"] == "S1400" else big).extend(parts)
+        found[rec["FULLNAME"]] += [close(*q) for p in parts for q in p]
+
+
+def streets(ways):
+    out = []
+    for w in chain(ways):
+        p = simplify([close(*q) for q in w], .7)
+        if any(inside(q, 10) for q in p) or any(inside(((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), 10) for a, b in zip(p, p[1:])):
+            out.append("M" + "L".join("%.0f %.0f" % q for q in p))
+    return "".join(out)
+
+
+cwater = []
+for f in ("water_42101.zip", "water_34007.zip"):
+    for rec, parts in shapes(f, lambda r, _: re.match(r"(Delaware|Schuylkill) Riv", r["FULLNAME"])):
+        for w in parts:
+            h = len(w) // 2
+            q = simplify([close(*c) for c in w[:h + 1]], .6)[:-1] + simplify([close(*c) for c in w[h:]], .6)
+            if any(inside(c, 300) for c in q):
+                cwater.append("M" + "L".join("%.0f %.0f" % c for c in q) + "Z")
+signs = []
+for n, x in (("Spring Garden St", 800), ("Callowhill St", 1180), ("Vine St", 1160), ("Race St", 780), ("Arch St", 700), ("Chestnut St", 720), ("Walnut St", 1200), ("Spruce St", 850),
+             ("Pine St", 1290), ("Lombard St", 850), ("South St", 1290), ("Bainbridge St", 1180), ("Christian St", 850), ("Washington Ave", 1250)):
+    q = min(found.get(n, []), key=lambda q: abs(q[0] - x), default=None)
+    if q:
+        signs.append([n, x, round(q[1] + 3.5)])
+    else:
+        print("no street", n)
+spots_ = lambda items: [[n] + [round(c) for c in close(la, lo)] for n, la, lo in items]
+squares = spots_([("Rittenhouse", 39.9496, -75.1719), ("Washington", 39.9470, -75.1524), ("Franklin", 39.9556, -75.1504), ("Logan", 39.9580, -75.1708)])
+areas = spots_([("Old City", 39.9512, -75.1445), ("Society Hill", 39.9435, -75.1478), ("University City", 39.9500, -75.1935), ("Fairmount", 39.9668, -75.1735),
+                ("Northern Liberties", 39.9625, -75.1465), ("Graduate Hospital", 39.9420, -75.1765), ("Bella Vista", 39.9392, -75.1560), ("Camden", 39.9445, -75.1235)])
+with open("web/center.json", "w", encoding="utf-8", newline="\n") as f:
+    f.write('{"leds":%s,\n"tracks":%s,\n"stations":%s,\n"streets":%s,\n"squares":%s,\n"areas":%s,\n"grid":%s,\n"main":%s,\n"water":%s}\n' % (
+        compact(cleds), rows({"key": k, "d": d} for k, d in ctracks), rows(cnames), rows(signs), rows(squares), rows(areas),
+        compact(streets(grid)), compact(streets(big)), compact("".join(cwater))))
+print("Center City: turned %.1f degrees," % math.degrees(turn), [(st[s]["name"], s, x, y) for s, x, y, _ in cnames])

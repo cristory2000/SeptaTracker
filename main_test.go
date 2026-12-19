@@ -97,18 +97,13 @@ func TestDirectionAndColor(t *testing.T) {
 		{"Norwood", "Newark", "Norwood", "Penn Medicine Station", "Chestnut H East", against, "teal"}, // through train
 	} {
 		lights, _ := b.railLights([]Train{b.at(t, c.station, c.source, c.current, c.next, c.dest)}, nil)
-		heads := 0
 		for i, l := range lights {
-			if l.Tail > 0 {
-				continue
-			}
-			heads++
 			if b.Stations[i/2].Name != c.station || i%2 != c.side || l.Key != c.key {
 				t.Errorf("%s to %s: at %s side %d %s, want side %d %s", c.station, c.dest, b.Stations[i/2].Name, i%2, l.Key, c.side, c.key)
 			}
 		}
-		if heads != 1 {
-			t.Errorf("%s to %s: %d lights, want 1", c.station, c.dest, heads)
+		if len(lights) != 1 {
+			t.Errorf("%s to %s: %d lights, want 1", c.station, c.dest, len(lights))
 		}
 	}
 
@@ -122,16 +117,17 @@ func TestDirectionAndColor(t *testing.T) {
 	}
 }
 
-func TestTailFollowsTrain(t *testing.T) {
+func TestTrainsShareALight(t *testing.T) {
 	b := testBoard(t)
-	lights, _ := b.railLights([]Train{b.at(t, "Ardmore", "Temple U", "Ardmore", "Haverford", "Thorndale"), b.at(t, "Wynnewood", "Temple U", "Wynnewood", "Ardmore", "Malvern")}, nil)
-	for name, tail := range map[string]int{"Ardmore": 0, "Wynnewood": 0, "Narberth": 1, "Merion": 2} {
-		if l, ok := lights[2*mustFind(t, b, sysRail, name)]; !ok || l.Tail != tail {
-			t.Errorf("%s: got %+v (lit %v), want tail %d", name, l, ok, tail)
-		}
+	train := b.at(t, "Ardmore", "Temple U", "Ardmore", "Haverford", "Thorndale")
+	other := b.at(t, "Ardmore", "Temple U", "Ardmore", "Haverford", "Malvern")
+	lights, _ := b.railLights([]Train{train, other}, nil)
+	if len(lights) != 1 { // nothing else lights up, or it would look like another train
+		t.Errorf("%d lights, want 1", len(lights))
 	}
-	if len(lights) != 4 {
-		t.Errorf("%d lights, want 4", len(lights))
+	text := lights[2*mustFind(t, b, sysRail, "Ardmore")].Text
+	if !strings.Contains(text, "Thorndale") || !strings.Contains(text, "Malvern") {
+		t.Errorf("text %q does not name both trains", text)
 	}
 }
 
@@ -258,7 +254,7 @@ func TestTimetable(t *testing.T) {
 		lights := b.timetableLights([]*Timetable{tt}, now)
 		var got []string
 		for i, s := range b.Stations {
-			if l, ok := lights[2*i]; ok && l.Tail == 0 { // these trips all run east or south
+			if _, ok := lights[2*i]; ok { // these trips all run east or south
 				got = append(got, s.Name)
 			}
 			if _, ok := lights[2*i+1]; ok {

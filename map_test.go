@@ -5,17 +5,19 @@ import (
 	"testing"
 )
 
-// Both views must place every light, because the server only sends numbers.
+// Views must place every light, because the server only sends numbers. Center
+// City leaves out far stations, but still needs a slot for them.
 func TestViewsHaveEveryLight(t *testing.T) {
 	var board struct {
 		Stations []struct {
 			Leds [][2]float64 `json:"leds"`
 		} `json:"stations"`
 	}
-	var realMap struct {
-		Leds [][2]float64 `json:"leds"`
+	type view struct {
+		Leds [][]float64 `json:"leds"`
 	}
-	for name, into := range map[string]any{"web/board.json": &board, "web/map.json": &realMap} {
+	var realMap, center view
+	for name, into := range map[string]any{"web/board.json": &board, "web/map.json": &realMap, "web/center.json": &center} {
 		data, err := webFiles.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -29,7 +31,14 @@ func TestViewsHaveEveryLight(t *testing.T) {
 			t.Errorf("station %d has %d lights in board.json, want 2", i, len(s.Leds))
 		}
 	}
-	if got, want := len(realMap.Leds), 2*len(board.Stations); got != want {
-		t.Errorf("map.json has %d lights, want %d", got, want)
+	for name, v := range map[string]view{"map.json": realMap, "center.json": center} {
+		if got, want := len(v.Leds), 2*len(board.Stations); got != want {
+			t.Errorf("%s has %d lights, want %d", name, got, want)
+		}
+		for i, spot := range v.Leds {
+			if len(spot) != 2 && (spot != nil || name == "map.json") {
+				t.Errorf("%s: light %d has no place", name, i)
+			}
+		}
 	}
 }

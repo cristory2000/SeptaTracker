@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -14,7 +15,10 @@ func TestViewsHaveEveryLight(t *testing.T) {
 		} `json:"stations"`
 	}
 	type view struct {
-		Leds [][]float64 `json:"leds"`
+		Leds  [][]float64 `json:"leds"`
+		Boxes []struct {
+			Leds [][]float64 `json:"leds"`
+		} `json:"boxes"`
 	}
 	var realMap, center view
 	for name, into := range map[string]any{"web/board.json": &board, "web/map.json": &realMap, "web/center.json": &center} {
@@ -31,7 +35,11 @@ func TestViewsHaveEveryLight(t *testing.T) {
 			t.Errorf("station %d has %d lights in board.json, want 2", i, len(s.Leds))
 		}
 	}
-	for name, v := range map[string]view{"map.json": realMap, "center.json": center} {
+	views := map[string]view{"map.json": realMap, "center.json": center}
+	for i, box := range realMap.Boxes {
+		views[fmt.Sprintf("map.json box %d", i)] = view{Leds: box.Leds}
+	}
+	for name, v := range views {
 		if got, want := len(v.Leds), 2*len(board.Stations); got != want {
 			t.Errorf("%s has %d lights, want %d", name, got, want)
 		}

@@ -13,11 +13,11 @@ Switch with the buttons at the bottom. The page remembers your choice, or add `#
 
 - **Circuit:** 45-degree tracks like a circuit board. Rivers and roads are placed by hand.
 - **Green board:** the circuit view as a printed circuit board. Its small display cycles through the Regional Rail trains and circles each one on the board.
-- **Map:** real routes, rivers and highways. The middle is magnified and the whole map is about 20% wider than true, so the lights fit. A few stations are moved along their track.
+- **Map:** real routes on a colored map with counties, parks, water and roads. It is flat and true to scale, with a box that shows Center City about three times larger, and one for the Delaware end of the Newark line, which runs off the bottom. A few stations are moved along their track to fit, and those without room for a name go without one.
 - **Center City:** a close-up with the real street grid, drawn like Thomas Holme's 1682 plan of Philadelphia. It is true to scale and turned so Broad Street runs straight up. Only trains in this area show.
 - **Brushed metal:** a steel plate in a walnut frame, with two LEDs at every station and thin engraved lines.
 
-Every view has a night mode. At sunset in Philadelphia the board fades out until only the trains and faint white tracks are left, and it returns at sunrise. Brushed metal keeps a trace of its plate instead of the white tracks. To override that, move the mouse and click the Night button, or press N; do it again to go back to auto.
+Every view has a night mode. At sunset in Philadelphia the board fades until it is barely visible behind the trains, and it returns at sunrise. To override that, move the mouse and click the Night button, or press N; do it again to go back to auto.
 
 ## Run it
 

@@ -8,17 +8,22 @@
 html,body{height:100%}
 body{margin:0;background:#000;font:16px/1.4 Bahnschrift,"DIN Alternate","Arial Narrow",Arial,sans-serif;overflow:hidden}
 svg{position:absolute;inset:0;width:100%;height:100%}
-#lights,#panel,#rails{pointer-events:none;will-change:transform}
+#lights,#panel{pointer-events:none;will-change:transform}
 @keyframes breathe{to{opacity:.9}}
 #board,#panel{opacity:calc(var(--day,1) - (var(--day,1) - var(--low,0))*var(--dark,0));transition:opacity 2s}
 #board{will-change:opacity}
-#rails{opacity:calc(.22*var(--dark,0));transition:opacity 2s}
+#panel{--low:0!important}
+/* After dark each board stays barely visible, as it would in a dark room. Darker boards need more. */
+[data-view=circuit]{--low:.2}
+[data-view=green]{--low:.2}
+[data-view=map]{--low:.1}
+[data-view=center]{--low:.06}
 #night{position:fixed;right:4.4%;bottom:1.6vh;font:inherit;font-size:max(13px,.8vw);padding:.3em 1.1em;color:#a3a09a;background:#000;border:1px solid #4a4030;border-radius:99px;cursor:pointer;transition:opacity .3s}
 #night:focus-visible{outline:2px solid #fff;outline-offset:2px}
 [data-view=green] #night{color:#b9b7a6;background:#0c2119;border-color:#4d4a33}
 [data-view=center] #night{color:#4a3419;background:#dcc594;border-color:#6b4d2a}
 [data-view=green] #lights,.dark #lights{animation:breathe 4.5s ease-in-out infinite alternate}
-[data-view=green] .lamp,[data-view=metal] .lamp,.dark .lamp{mix-blend-mode:screen}
+[data-view=green] .lamp,[data-view=metal] .lamp,[data-view=map] .lamp,.dark .lamp{mix-blend-mode:screen}
 [data-view=green] .name{fill:#aeb0a2}
 [data-view=green] text{fill:#9ea295}
 [data-view=green] .stop{stroke:#10291f;opacity:.62}
@@ -27,6 +32,15 @@ svg{position:absolute;inset:0;width:100%;height:100%}
 [data-view=green] .sign,[data-view=green] .water{fill:#4f7a66}
 [data-view=green] .ref{fill:#d9d6c6;fill-opacity:.55;font:9.5px Arial,sans-serif;letter-spacing:.05em}
 [data-view=green] .lcd{font:22px Consolas,"DejaVu Sans Mono",monospace;fill:#c99f58;white-space:pre}
+[data-view=map]{--show:.9;background:color-mix(in srgb,#000 calc(100%*var(--dark,0)),#88846f);transition:background 2s}
+[data-view=map] text{fill:#191814;paint-order:stroke;stroke:#a49f89;stroke-width:3;stroke-linejoin:round}
+[data-view=map] .stop{font-size:10px;stroke-width:2.4}
+[data-view=map] .inset .stop{font-size:11px}
+[data-view=map] .region{fill:#7d755c;stroke:none;letter-spacing:.28em;fill-opacity:.75}
+[data-view=map] .sea{fill:#2f5f78;stroke:#78a5bb;font:italic 14px Georgia,serif;letter-spacing:.08em}
+[data-view=map] .sign{fill:#3f2c0b;stroke:#b3955a}
+[data-view=map] #views button,[data-view=map] #night{color:#24231e;background:#a9a48e;border-color:#5f5b4c}
+[data-view=map] #views button[aria-pressed=true]{color:#f4f0df;background:#4d4a41}
 [data-view=center]{--show:.85;background:color-mix(in srgb,#000 calc(100%*var(--dark,0)),#b99b66);transition:background 2s}
 [data-view=center] text{fill:#3b2a17;font-family:"Palatino Linotype","Book Antiqua",Palatino,Georgia,serif}
 [data-view=center] .quiet{fill:#6b4d2a;font-style:italic}
@@ -38,7 +52,6 @@ text{fill:#f0eee9;font-size:17px}
 [data-view=metal] text{font:11.5px "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.01em;paint-order:stroke;stroke:#dcdcda;stroke-width:2;stroke-linejoin:round}
 [data-view=metal] .quiet{fill:#3b3d3d}
 [data-view=metal] #night{color:#f0dcc4;background:#2a160c;border-color:#8a5a36}
-[data-view=metal] #rails{opacity:0}
 [data-view=metal] .lamp{transition:opacity .12s}
 [data-view=metal] #lights{animation:none}
 [data-view=metal] .spill{opacity:.6}
@@ -75,7 +88,6 @@ text{fill:#f0eee9;font-size:17px}
 @media(prefers-reduced-motion:reduce){#lights{animation:none!important}.lamp{transition:none}}
 </style></head><body>
 <svg id="board" viewBox="0 0 1920 1080" role="group" aria-label="Philadelphia rail network with two tracks per line, lit by trains"></svg>
-<svg id="rails" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
 <svg id="lights" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
 <svg id="panel" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
 <button type="button" id="night"></button>
@@ -124,13 +136,6 @@ const views = {
     + write("water", [["Schuylkill", 545, 334, "middle"], ["Delaware", 1030, 955, "middle"]])
     + write("sign", [["I-95", 80, 952], ["I-95", 1500, 496], ["I-76", 1220, 858], ["I-476", 568, 620], ["I-476", 783, 60],
   ["Turnpike", 400, 364, "middle"], ["Turnpike", 1400, 178, "middle"], ["I-295", 1110, 1003, "middle"]]),
-  },
-  // Real routes, rivers and highways, magnified in the middle. Made by tools/realmap.py.
-  map: {
-    leds: map.leds, tracks: map.tracks, ends: map.ends, names: names.map, line: 2, pad: 3.2, lamp: .95,
-    background: () => `<radialGradient id="fade" gradientUnits="userSpaceOnUse" cx="930" cy="560" r="1000" gradientTransform="translate(930 560) scale(1 .75) translate(-930 -560)"><stop offset=".62" stop-color="#000" stop-opacity="0"/><stop offset="1" stop-color="#000"/></radialGradient>`
-    + `<path d="${map.water}" fill="#0d2333" stroke="#0d2333" stroke-width="1.6" stroke-linejoin="round"/><path class="road" style="stroke-width:2.2" d="${map.roads}"/>`
-    + `<rect width="${W}" height="${H}" fill="url(#fade)"/>` + write("sign", map.signs),
   },
 };
 
@@ -291,12 +296,13 @@ function drawing({ leds, tracks, ends, names = [], line, pad, padFill = "#000", 
   for (const [t, x, y, a, turn, k] of names) o += `<text class="stop" transform="translate(${x} ${y}) rotate(${turn})" text-anchor="${a}" style="fill:${view.lettering ? view.lettering : view.cream ? mix(hue[k], view.cream, .75) : mix(light(k, .6), "#000000", .18)}">${esc(t)}</text>`;
   for (const [t, x, y, a, k] of ends) o += `<text x="${x}" y="${y}" text-anchor="${a}" ${title ? 'class="halo"' : ""} style="fill:${label ? label(k) : light(k, .45)}">${esc(t)}</text>`;
   if (title) return o + title();
+  o += (view.insets ?? []).map(inset).join("") + `<g transform="translate(${view.move ?? [0, 0]})">`;
   o += `<text class="name" x="${W - 84}" y="${H - 112}" text-anchor="end">Philadelphia</text>`;
   ["green", "teal", "violet", "magenta", "pink", "red", "yellow", "lime"].forEach((k, i) => o += `<circle cx="${W - 436 + i * 15}" cy="${H - 80}" r="5" fill="${hue[k]}"/>`);
   o += `<text x="${W - 312}" y="${H - 74}">Regional Rail</text>`;
   for (const [k, d] of [["L", 178], ["B", 118]])
     o += `<circle cx="${W - d}" cy="${H - 80}" r="6" fill="${hue[k]}"/><text x="${W - d + 13}" y="${H - 74}">${k}</text>`;
-  o += `<text id="read" class="quiet" x="${W - 84}" y="${H - 42}" text-anchor="end" aria-live="polite"></text>`;
+  o += `<text id="read" class="quiet" x="${view.move ? W - 441 : W - 84}" y="${H - 42}" text-anchor="${view.move ? "start" : "end"}" aria-live="polite"></text></g>`;
   return o;
 }
 
@@ -305,6 +311,53 @@ const lamps = labels.map(() => null);
 const lights = document.getElementById("lights");
 let view, read;
 let note = "Connecting", picked = -1;
+
+// Map: real routes on a colored map, flat and true to scale. Made by tools/realmap.py.
+// The land is a little muted, so the trains stay the brightest thing on it.
+const LAND = "#c2bc9f";
+const tints = { // neighbors differ, as in an atlas
+  Philadelphia: "#d3c4a6", Montgomery: "#c1c39c", Bucks: "#cabd97", Chester: "#cbbb9c", "Delaware": "#bcc2a4", "New Castle": "#c4bda8",
+  Burlington: "#bfc09a", Camden: "#cdbe9f", Gloucester: "#bdc1a3", Mercer: "#c9bda1", Salem: "#c8bd98", Hunterdon: "#bfc1a0", Berks: "#bfc2a2", Lehigh: "#c8bd9e", Lancaster: "#c1c29d",
+};
+const route = (d, color, width, more = "") => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round" ${more}/>`;
+const dim = `<rect x="${-W}" y="${-H}" width="${3 * W}" height="${3 * H}" opacity=".3"/>`; // past the edges too: windows come in all shapes
+// The land, with lines k times their usual width.
+function land(k) {
+  let o = `<rect x="${-W}" y="${-H}" width="${3 * W}" height="${3 * H}" fill="${LAND}"/>`;
+  for (const [name, , d] of map.counties) o += `<path d="${d}" fill="${tints[name] ?? LAND}"/>`;
+  o += `<path d="${map.airports}" fill="#b3aea6"/><path d="${map.parks}" fill="#93ad7c"/>` + route(map.minor, "#d9d4bd", 1.1 * k);
+  o += `<path d="${map.water}" fill="#78a5bb" stroke="#6a98ae" stroke-width="${.7 * k}" stroke-linejoin="round"/>`;
+  for (const [, , d] of map.counties) o += route(d, "#80765f", k, `stroke-dasharray="${[7, 3, 1.5, 3].map(n => n * k)}" stroke-opacity=".55"`);
+  return o + route(map.roads, "#a77d3c", 4 * k) + route(map.roads, "#e2bb66", 2.6 * k);
+}
+function atlas() {
+  const big = (text, x, y, size = 15) => `<text class="region" x="${x}" y="${y}" text-anchor="middle" style="font-size:${size}px">${text.toUpperCase()}</text>`;
+  let o = land(1);
+  for (const [name, x, y] of [["Chester County", 190, 520], ["Montgomery County", 596, 120], ["Bucks County", 1370, 100], ["Delaware County", 440, 775]]) o += big(name, x, y);
+  o += big("Pennsylvania", 250, 330, 24) + big("New Jersey", 1740, 490, 24);
+  o += `<text class="sea" transform="translate(842 968) rotate(-22)" text-anchor="middle">Delaware River</text>` + dim;
+  for (const { d } of map.tracks) o += route(d, "#24231e", 3.4, `stroke-opacity=".85"`);
+  return o + write("sign", map.signs);
+}
+// Parts of the map at another scale, each in a box: Center City, and the Delaware end of the Newark line.
+const frame = ([x, y, w, h], color, width) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="none" stroke="${color}" stroke-width="${width}"/>`;
+function inset(place, n) {
+  const { box, at, zoom, tracks, line } = place, [x, y, w, h] = box;
+  return `<clipPath id="box${n}"><rect x="${x}" y="${y}" width="${w}" height="${h}"/></clipPath><g class="inset" clip-path="url(#box${n})">`
+    + drawing({ ...view, ...place, title: () => "", background: () => `<g transform="translate(${at}) scale(${zoom})">${land(Math.max(1, zoom / 2) / zoom)}</g>` + dim + tracks.map(({ d }) => route(d, "#24231e", line * 2, `stroke-opacity=".85"`)).join("") })
+    + `</g>` + frame(box, "#24231e", 5) + frame(box, "#d8d0b4", 1.4);
+}
+views.map = {
+  leds: map.leds, tracks: map.tracks, ends: map.ends, names: names.map, line: 1.7, pad: 2.1, lamp: .64, rings: false, base: "none", gold: "#d8d0b4", padFill: "#24231e",
+  hue: {
+    rail: "#ffd98a", green: "#00c853", violet: "#8e4bff", teal: "#00c4c9", yellow: "#ffc400", lime: "#9be000",
+    magenta: "#f02fd0", red: "#ff2a1c", pink: "#ff4f86", L: "#1668ff", B: "#ff6d08",
+  },
+  track: k => mix(hue[k] ?? hue.rail, "#ffffff", .18), label: k => mix(ink[k], "#100f0c", .5), lettering: "#191814", tail: [40, 5],
+  lampHTML: (g, c) => `<circle r="26" fill="url(#g${g})" opacity=".75"/><circle r="6.6" fill="${mix(c, "#000000", .35)}"/><circle class="ping" r="6" fill="none" stroke="${c}" stroke-width="1.6" opacity="0"/><circle r="5.6" fill="${c}"/><circle r="3.4" fill="#fffdf4"/>`,
+  background: atlas, move: [-1395, -872],
+  insets: map.boxes.map((box, n) => ({ ...box, names: names.boxes[n], ...[{ line: 2.6, pad: 3.2, lamp: .9 }, { line: 1.7, pad: 2.1, lamp: .64 }][n] })),
+};
 
 // Brushed metal: the circuit layout on a steel plate in a walnut frame, with a pair of holes for
 // the LEDs at every station. At night the plate all but vanishes, as it would in a dark room.
@@ -378,12 +431,12 @@ function caption() {
 
 // The track behind a train, as points back from light i. A station's two lights sit on either
 // side of its track and trains keep right, so the line between them gives the direction.
-function behind(i, k, long) {
-  const here = view.leds[i], other = view.leds[i ^ 1], gap = Math.hypot(here[0] - other[0], here[1] - other[1]);
+function behind(place, i, k, long) {
+  const here = place.leds[i], other = place.leds[i ^ 1], gap = Math.hypot(here[0] - other[0], here[1] - other[1]);
   const ahead = [(here[1] - other[1]) / gap, (other[0] - here[0]) / gap];
-  view.lines ??= view.tracks.map(({ key, d }) => ({ key, points: d.slice(1).split("L").map(p => p.split(" ").map(Number)) }));
+  place.lines ??= place.tracks.map(({ key, d }) => ({ key, points: d.slice(1).split("L").map(p => p.split(" ").map(Number)) }));
   let best = { score: 0, way: [here], length: 0 };
-  for (const { key, points } of view.lines) {
+  for (const { key, points } of place.lines) {
     let near = 2.5, at = -1; // the piece of this track the light is on, if any
     for (let n = 1; n < points.length; n++) {
       const [ax, ay] = points[n - 1], [bx, by] = points[n], dx = bx - ax, dy = by - ay;
@@ -413,7 +466,7 @@ function behind(i, k, long) {
     const [x, y] = way.at(-1);
     way.push([x - ahead[0] * short, y - ahead[1] * short]);
   }
-  return way.map(([x, y]) => [(x - here[0]) / view.lamp, (y - here[1]) / view.lamp]);
+  return way.map(([x, y]) => [(x - here[0]) / place.lamp, (y - here[1]) / place.lamp]);
 }
 
 // A streak along those points, narrowing to nothing.
@@ -438,10 +491,15 @@ function drawLamp(i, { k }) {
   const g = hue[k] ? k : "rail", c = hue[g], [long, half] = look.tail || [34, 4.2];
   const lamp = lamps[i] ??= document.createElementNS("http://www.w3.org/2000/svg", "g");
   lamp.setAttribute("class", "lamp");
-  lamp.setAttribute("transform", `translate(${view.leds[i]}) scale(${view.lamp})`);
-  const tail = look.tail === false ? "" : `<path d="${streak(behind(i, k, long), half)}" fill="url(#f${g})"/>`;
-  lamp.innerHTML = tail + (look.lampHTML?.(g, c)
-    ?? `<circle r="18" fill="url(#g${g})"/><circle class="ping" r="5" fill="none" stroke="${c}" stroke-width="1.5" opacity="0"/><circle r="4.6" fill="${light(g, .85)}"/>`);
+  const bulb = look.lampHTML?.(g, c)
+    ?? `<circle r="18" fill="url(#g${g})"/><circle class="ping" r="5" fill="none" stroke="${c}" stroke-width="1.5" opacity="0"/><circle r="4.6" fill="${light(g, .85)}"/>`;
+  // A train in one of the map's boxes shows there too.
+  lamp.innerHTML = [view, ...view.insets ?? []].map((place, n) => {
+    if (!place.leds[i]) return "";
+    const tail = look.tail === false ? "" : `<path d="${streak(behind(place, i, k, long), half)}" fill="url(#f${g})"/>`;
+    const one = `<g transform="translate(${place.leds[i]}) scale(${place.lamp})">${tail}${bulb}</g>`;
+    return n ? `<g clip-path="url(#box${n - 1})">${one}</g>` : one;
+  }).join("");
   lights.append(lamp);
   return lamp;
 }
@@ -460,7 +518,7 @@ function set(i, next, quiet) {
     lamp.getBoundingClientRect(); // settle the start of the fade
     lamp.classList.add("on");
     if (!quiet && !still) // a train has just arrived here
-      lamp.querySelector(".ping")?.animate([{ transform: "scale(1)", opacity: .9 }, { transform: "scale(4.5)", opacity: 0 }], { duration: 1100, easing: "ease-out" });
+      for (const ping of lamp.querySelectorAll(".ping")) ping.animate([{ transform: "scale(1)", opacity: .9 }, { transform: "scale(4.5)", opacity: 0 }], { duration: 1100, easing: "ease-out" });
   }
 }
 
@@ -519,11 +577,9 @@ function show(name) {
   look = view = views[name];
   hue = view.hue ?? neon;
   document.body.dataset.view = name;
-  svg.innerHTML = drawing(view);
+  // Only the map runs to the edges of the window. The others are cut off at their own edge.
+  svg.innerHTML = name === "map" ? drawing(view) : `<clipPath id="sheet"><rect width="${W}" height="${H}"/></clipPath><g clip-path="url(#sheet)">${drawing(view)}</g>`;
   if (view.corner) for (const p of svg.querySelectorAll(".river, .road, .track")) p.setAttribute("d", soften(p.getAttribute("d"), view.corner));
-  // Night mode keeps only the tracks, as faint white lines.
-  const rails = [...svg.querySelectorAll(".track")].map(p => p.getAttribute("d")).join("");
-  document.getElementById("rails").innerHTML = `<path d="${rails}" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>`;
   read = svg.querySelector("#read");
   dusk();
   relight();
@@ -544,7 +600,7 @@ const pick = e => { picked = Number(e.target.closest(".led")?.dataset.i ?? -1); 
 for (const type of ["click", "mouseover", "focusin"]) svg.addEventListener(type, pick);
 svg.addEventListener("mouseleave", () => { picked = -1; caption(); });
 
-// Night mode: the board fades out as the sun sets over Philadelphia, leaving the trains and faint tracks.
+// Night mode: the board fades out as the sun sets over Philadelphia, leaving the trains on a barely visible board.
 function sunHeight(time) { // in degrees above the horizon, good to a fraction of a degree
   const rad = Math.PI / 180, sin = a => Math.sin(a * rad), cos = a => Math.cos(a * rad);
   const days = time / 864e5 - 10957.5, g = 357.529 + .98560028 * days; // days since noon on January 1, 2000

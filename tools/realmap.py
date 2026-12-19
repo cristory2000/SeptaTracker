@@ -2,9 +2,9 @@
 
 Reads stations and lines from web/board.json and writes web/map.json and
 web/center.json. Tracks
-come from SEPTA's timetable files; rivers, streets and towns come from the
+come from SEPTA's timetable files; water, parks, streets and counties come from the
 US Census Bureau (public domain). Files are downloaded into the folder you
-name, about 50 MB, and reused next time:
+name, about 130 MB, and reused next time:
 
     python tools/realmap.py <download folder>
 """
@@ -20,6 +20,10 @@ FILES = {"gtfs_public.zip": "https://github.com/septadev/GTFS/releases/latest/do
          "places.zip": "https://www2.census.gov/geo/docs/maps-data/data/gazetteer/2024_Gazetteer/2024_Gaz_place_national.zip"}
 for county in "42101 42017 42091 42045 42029 42011 34007 34005 34015 34021 34033 34019 10003".split():
     FILES["water_%s.zip" % county] = TIGER + "/AREAWATER/tl_2024_%s_areawater.zip" % county
+FILES["counties.zip"] = "https://www2.census.gov/geo/tiger/GENZ2023/shp/cb_2023_us_county_500k.zip"
+for state in ("42", "34", "10", "24"):
+    FILES["parks_%s.zip" % state] = TIGER + "/AREALM/tl_2024_%s_arealm.zip" % state
+    FILES["main_%s.zip" % state] = TIGER + "/PRISECROADS/tl_2024_%s_prisecroads.zip" % state
 for county in ("42101", "34007"):
     FILES["streets_%s.zip" % county] = TIGER + "/ROADS/tl_2024_%s_roads.zip" % county
 os.makedirs(folder, exist_ok=True)
@@ -35,45 +39,54 @@ st, lines = board["stations"], board["lines"]
 gtfs = zipfile.ZipFile(os.path.join(folder, "gtfs_public.zip"))
 W, H = 1920, 1080
 LAT, LON = 39.9526, -75.1652
-OFF, GAP, CLEAR = 4.6, 12.5, 11  # half the gap between tracks, station spacing along a line, to anything else
 
 
 # End-of-line names: station, system, text, offset, anchor.
 LABELS = [("Doylestown", "R", "Doylestown", 0, -14, "middle"), ("Warminster", "R", "Warminster", 12, -6, "start"),
           ("West Trenton", "R", "West Trenton", 12, -8, "start"), ("Trenton Transit Center", "R", "Trenton", 13, 8, "start"),
           ("Fox Chase", "R", "Fox Chase", 12, 0, "start"), ("Frankford Transit Center", "L", "Frankford", 4, -14, "middle"),
-          ("Chestnut Hill West", "R", "Chestnut Hill West", -20, 8, "end"), ("Chestnut Hill East", "R", "Chestnut Hill East", -6, -13, "end"),
-          ("Norristown Elm Street", "R", "Norristown", -4, -13, "end"), ("Cynwyd", "R", "Cynwyd", -11, -5, "end"),
-          ("Thorndale", "R", "Thorndale", -12, 5, "end"), ("Wawa", "R", "Wawa", -12, 5, "end"), ("Newark DE", "R", "Newark", -12, 8, "end"),
+          ("Chestnut Hill East", "R", "Chestnut Hill", 0, -13, "middle"),
+          ("Norristown Elm Street", "R", "Norristown", -4, -13, "end"), ("Cynwyd", "R", "Cynwyd", -2, -11, "end"),
+          ("Thorndale", "R", "Thorndale", -12, 5, "end"), ("Wawa", "R", "Wawa", -12, 5, "end"),
           ("Airport Terminals E & F", "R", "Airport", 13, 10, "start"), ("69th St Transit Center", "L", "69th St", -11, -3, "end"),
           ("NRG Station", "B", "NRG Station", 13, 8, "start")]
+BOX_LABELS = [[], [("Newark DE", "R", "Newark", 8, 20, "start")]]  # the same, for each box below
+DELAWARE = {"Claymont Transit Center", "Wilmington", "Churchman's Crossing", "Newark DE"}
 
 
-def lens(r):
-    """Relative distance for a real distance in km: true shape far out, magnified in the middle."""
-    return 5.4 * r + 310 * (1 - math.exp(-r / 10)) + 38 * (1 - math.exp(-r / 1.3))
-
-
-def bend(lat, lon):
-    x, y = (lon - LON) * 111.32 * math.cos(math.radians(LAT)), -(lat - LAT) * 110.57
-    r = math.hypot(x, y)
-    k = lens(r) / r if r > 1e-6 else 0
-    return x * k, y * k
-
-
-# Fit the stations to the screen: full height, and a little wider than true to suit 16:9.
-TOP, BOTTOM, MIDDLE, WIDEN = 52, 1036, 930, 1.2
-_p = [bend(s["lat"], s["lon"]) for s in st]
-_x, _y = [q[0] for q in _p], [q[1] for q in _p]
-SY = (BOTTOM - TOP) / (max(_y) - min(_y))
-SX = SY * WIDEN
-CX, CY = MIDDLE - SX * (max(_x) + min(_x)) / 2, TOP - SY * min(_y)
-print("scale %.2f x %.2f, City Hall at %.0f, %.0f" % (SX, SY, CX, CY))
+# The map is flat and true to scale, and fits the Pennsylvania stations to the height
+# of the screen. The four in Delaware run off the bottom, and have a box of their own.
+TOP, BOTTOM, MIDDLE = 44, 1024, 905
+km = lambda lat, lon: ((lon - LON) * 111.32 * math.cos(math.radians(LAT)), -(lat - LAT) * 110.57)
+_x, _y = zip(*(km(s["lat"], s["lon"]) for s in st if s["name"] not in DELAWARE))
+ZOOM = (BOTTOM - TOP) / (max(_y) - min(_y))
+CX, CY = MIDDLE - ZOOM * (max(_x) + min(_x)) / 2, TOP - ZOOM * min(_y)
+print("%.1f pixels per km, City Hall at %.0f, %.0f" % (ZOOM, CX, CY))
 
 
 def project(lat, lon):
-    x, y = bend(lat, lon)
-    return CX + SX * x, CY + SY * y
+    x, y = km(lat, lon)
+    return CX + ZOOM * x, CY + ZOOM * y
+
+
+class Box:
+    """A part of the map at another scale, also flat: place on screen, pixels per km, and the km at its middle."""
+    def __init__(self, x, y, w, h, scale, east, south):
+        self.box, self.scale = (x, y, w, h), scale
+        self.x, self.y = x + w / 2 - scale * east, y + h / 2 - scale * south
+
+    def __call__(self, lat, lon):
+        x, y = km(lat, lon)
+        return self.x + self.scale * x, self.y + self.scale * y
+
+    def holds(self, p, margin):
+        x, y, w, h = self.box
+        return x + margin < p[0] < x + w - margin and y + margin < p[1] < y + h - margin
+
+
+_x, _y = zip(*(km(s["lat"], s["lon"]) for s in st if s["name"] in DELAWARE))
+assert len(_x) == 4, "a Delaware station is missing"
+boxes = [Box(1330, 620, 560, 400, 58, -.2, 0), Box(28, 830, 370, 220, 11.5, (max(_x) + min(_x)) / 2, (max(_y) + min(_y)) / 2)]  # Center City and Delaware
 
 
 def measure(p):
@@ -136,7 +149,7 @@ def nearest(p, d, q, lo=0.0):
 
 
 # SEPTA's own track shapes: the longest common one for each route.
-shape, real = {}, {}
+real = {}
 for name, want in (("google_rail.zip", None), ("google_bus.zip", {"L1", "B1", "B3"})):
     z = zipfile.ZipFile(io.BytesIO(gtfs.read(name)))
     table = lambda f: csv.DictReader(io.TextIOWrapper(z.open(f), encoding="utf-8-sig"))
@@ -151,7 +164,6 @@ for name, want in (("google_rail.zip", None), ("google_bus.zip", {"L1", "B1", "B
             raw[pick[p["shape_id"]]].append((int(p["shape_pt_sequence"]), float(p["shape_pt_lat"]), float(p["shape_pt_lon"])))
     for r, p in raw.items():
         real[r] = [(a, b) for _, a, b in sorted(p)]
-        shape[r] = [project(*q) for q in real[r]]
 
 idx = {(s["sys"], s["name"]): i for i, s in enumerate(st)}
 G, SUB, JEF, TEM, NB, WJ, FR, MP, EP, JK, GL, PM = (idx["R", n] for n in (
@@ -173,88 +185,6 @@ branches = [
     ("L", "L", "L1", None, path["Market-Frankford Line"]), ("B", "B", "B1", None, path["Broad Street Line"]),
     ("spur", "B", "B3", path["Broad-Ridge Spur"][-3], path["Broad-Ridge Spur"][-2:]),
 ]
-home = [project(s["lat"], s["lon"]) for s in st]
-
-
-def nudge(p, key):
-    """The rail tunnel and the L are a block apart downtown: open a little room between them."""
-    by = 7.5 if key == "L" else -5.5 if key == "rail" else 0
-    if not by:
-        return p
-    return [(x, y + by * math.exp(-((x - CX) / 62) ** 2 - ((y - CY) / 40) ** 2)) for x, y in p]
-
-
-route, spots, GAPS = {}, {}, {}
-for name, key, r, start, ss in branches:
-    p = shape[r]
-    d = measure(p)
-    ends = ([start] if start is not None else []) + ss
-    a, b = nearest(p, d, home[ends[0]])[1], nearest(p, d, home[ends[-1]])[1]
-    if a > b:
-        p = p[::-1]; d = measure(p); a, b = d[-1] - a, d[-1] - b
-    n = max(2, round((b - a) / 2))
-    p = nudge(smooth([at(p, d, a + (b - a) * i / n) for i in range(n + 1)], 3), key)
-    if name == "airport":  # the terminals curl tightly: run the last stretch out straight so the lights fit
-        dd = measure(p)
-        p = [at(p, dd, i * 2) for i in range(int((dd[-1] - 14) / 2))]
-        p = smooth(p + [(p[-1][0] + 2 * i, p[-1][1]) for i in range(1, 19)], 3)
-    route[name] = p
-    d = measure(p)
-    GAPS[name] = {"airport": 15.5, "norristown": 14.5, "chw": 14.5}.get(name, GAP)
-    t, out = 0.0, []
-    for s in ss:
-        e, t = nearest(p, d, home[s], t)
-        out.append(t)
-    spots[name] = out
-
-# Where two branches leave a station together, draw the shared part once, in gold.
-shared, begin = [], {b[0]: 0 for b in branches}
-for i, (name, key, _, start, ss) in enumerate(branches):
-    if start is None:
-        continue
-    p = route[name]
-    for other, okey, _, ostart, _ in branches:
-        if other == name or key == "rail" or (ostart != start and other != "trunk"):
-            continue
-        q = route[other]; dq = measure(q)
-        k = 0
-        while k < len(p) and nearest(q, dq, p[k])[0] < 2.6:
-            k += 1
-        begin[name] = max(begin[name], k)
-    if begin[name] > 3:
-        shared.append(p[:begin[name] + 1])
-
-# Slide stations along their own track until lights stop touching. The track never moves.
-ends = {b[0]: (measure(route[b[0]])[-1]) for b in branches}
-want = {n: list(v) for n, v in spots.items()}
-dist = {n: measure(p) for n, p in route.items()}
-place = {}
-for name, *_ , ss in branches:
-    for s, t in zip(ss, spots[name]):
-        place[s] = at(route[name], dist[name], t)
-for _ in range(150):
-    for name, key, _, start, ss in branches:
-        t, GAP = spots[name], GAPS[name]
-        for k, s in enumerate(ss):
-            lo = t[k - 1] + GAP if k else (GAP if start is not None else 0)
-            hi = t[k + 1] - GAP if k + 1 < len(t) else ends[name]
-            best = None
-            for step in (0, -1.5, 1.5, -.5, .5):
-                x = t[k] + step
-                q = at(route[name], dist[name], x) if 0 <= x <= ends[name] else None
-                if not q:
-                    continue
-                cost = abs(x - want[name][k]) * .25 + 4 * max(0, lo - x) + 4 * max(0, x - hi)
-                for o, v in place.items():
-                    if o != s and abs(v[0] - q[0]) < 22 and abs(v[1] - q[1]) < 22:
-                        same = o in ss or o == start
-                        cost += 3 * max(0, (GAP if same else CLEAR + 2 * OFF) - math.dist(v, q))
-                if best is None or cost < best[0] - 1e-9:
-                    best = (cost, x, q)
-            t[k], place[s] = best[1], best[2]
-moved = sorted(((abs(a - b), st[s]["name"]) for n, *_, ss in branches for a, b, s in zip(spots[n], want[n], ss)), reverse=True)
-
-
 def side(p, o):
     out = []
     for i in range(len(p)):
@@ -264,29 +194,124 @@ def side(p, o):
     return out
 
 
-leds, own = [None] * (2 * len(st)), [None] * len(st)
-for name, key, _, start, ss in branches:
-    p, d = route[name], dist[name]
-    for s, t in zip(ss, spots[name]):
-        a, b, c = at(p, d, t - 3), at(p, d, t + 3), at(p, d, t)
-        q = math.dist(a, b) or 1
-        n = (-(b[1] - a[1]) / q, (b[0] - a[0]) / q)
-        own[s] = key
-        leds[2 * s] = (c[0] + OFF * n[0], c[1] + OFF * n[1])
-        leds[2 * s + 1] = (c[0] - OFF * n[0], c[1] - OFF * n[1])
 draw = lambda p: "M" + "L".join("%.1f %.1f" % q for q in p)
-tracks = []
-for name, key, *_ in branches:
-    for o in (OFF, -OFF):
-        tracks.append([key, draw(simplify(side(route[name], o)[max(0, begin[name] - 1):], .15))])
-for p in shared:
-    for o in (OFF, -OFF):
-        tracks.append(["shared", draw(simplify(side(p, o), .15))])
 
-near = sorted((math.dist(leds[i], leds[j]), st[i // 2]["name"], st[j // 2]["name"])
-              for i in range(len(leds)) for j in range(i) if i // 2 != j // 2)
-print("closest lights", [(round(d, 1), a, b) for d, a, b in near[:8]], "| under 6:", sum(d < 6 for d, *_ in near))
-print("stations moved most (px)", [(round(d, 1), n) for d, n in moved[:8]])
+
+def arrange(project, OFF, GAP, CLEAR, room):
+    """Lay out every track and light. OFF is half the gap between tracks, GAP the station spacing along
+    a line, CLEAR the spacing to anything else, and room how far to part the L and the rail tunnel."""
+    small = project is not boxes[0]
+    home = [project(s["lat"], s["lon"]) for s in st]
+    shape = {r: [project(*q) for q in p] for r, p in real.items()}
+    cx, cy = project(LAT, LON)
+
+    def nudge(p, key):
+        """The rail tunnel and the L are a block apart downtown: open a little room between them."""
+        wide, high, down, up = room
+        by = down if key == "L" else -up if key == "rail" else 0
+        return [(x, y + by * math.exp(-((x - cx) / wide) ** 2 - ((y - cy) / high) ** 2)) for x, y in p] if by else p
+
+    route, spots, GAPS = {}, {}, {}
+    for name, key, r, start, ss in branches:
+        p = shape[r]
+        d = measure(p)
+        ends = ([start] if start is not None else []) + ss
+        a, b = nearest(p, d, home[ends[0]])[1], nearest(p, d, home[ends[-1]])[1]
+        if a > b:
+            p = p[::-1]; d = measure(p); a, b = d[-1] - a, d[-1] - b
+        n = max(2, round((b - a) / 2))
+        p = nudge(smooth([at(p, d, a + (b - a) * i / n) for i in range(n + 1)], 3), key)
+        if name == "airport":  # the terminals curl tightly: run the last stretch out straight so the lights fit
+            dd = measure(p)
+            p = [at(p, dd, i * 2) for i in range(int((dd[-1] - 14) / 2))]
+            p = smooth(p + [(p[-1][0] + 2 * i, p[-1][1]) for i in range(1, 19)], 3)
+        route[name] = p
+        d = measure(p)
+        GAPS[name] = {"airport": 10, "norristown": 9.5, "chw": 9}.get(name, GAP) if small else GAP
+        t, out = 0.0, []
+        for s in ss:
+            e, t = nearest(p, d, home[s], t)
+            out.append(t)
+        spots[name] = out
+
+    # Where two branches leave a station together, draw the shared part once, in gold.
+    shared, begin = [], {b[0]: 0 for b in branches}
+    for i, (name, key, _, start, ss) in enumerate(branches):
+        if start is None:
+            continue
+        p = route[name]
+        for other, okey, _, ostart, _ in branches:
+            if other == name or key == "rail" or (ostart != start and other != "trunk"):
+                continue
+            q = route[other]; dq = measure(q)
+            k = 0
+            while k < len(p) and nearest(q, dq, p[k])[0] < OFF * .87:
+                k += 1
+            begin[name] = max(begin[name], k)
+        if begin[name] > 3:
+            shared.append(p[:begin[name] + 1])
+
+    # Slide stations along their own track until lights stop touching. The track never moves.
+    ends = {b[0]: (measure(route[b[0]])[-1]) for b in branches}
+    want = {n: list(v) for n, v in spots.items()}
+    dist = {n: measure(p) for n, p in route.items()}
+    place = {}
+    for name, *_ , ss in branches:
+        for s, t in zip(ss, spots[name]):
+            place[s] = at(route[name], dist[name], t)
+    for _ in range(150):
+        for name, key, _, start, ss in branches:
+            t, GAP = spots[name], GAPS[name]
+            for k, s in enumerate(ss):
+                lo = t[k - 1] + GAP if k else (GAP if start is not None else 0)
+                hi = t[k + 1] - GAP if k + 1 < len(t) else ends[name]
+                best = None
+                for step in (0, -1.5, 1.5, -.5, .5):
+                    x = t[k] + step
+                    q = at(route[name], dist[name], x) if 0 <= x <= ends[name] else None
+                    if not q:
+                        continue
+                    cost = abs(x - want[name][k]) * .25 + 4 * max(0, lo - x) + 4 * max(0, x - hi)
+                    for o, v in place.items():
+                        if o != s and abs(v[0] - q[0]) < 22 and abs(v[1] - q[1]) < 22:
+                            same = o in ss or o == start
+                            cost += 3 * max(0, (GAP if same else CLEAR + 2 * OFF) - math.dist(v, q))
+                    if best is None or cost < best[0] - 1e-9:
+                        best = (cost, x, q)
+                t[k], place[s] = best[1], best[2]
+    moved = sorted(((abs(a - b), st[s]["name"]) for n, *_, ss in branches for a, b, s in zip(spots[n], want[n], ss)), reverse=True)
+
+    leds, own = [None] * (2 * len(st)), [None] * len(st)
+    for name, key, _, start, ss in branches:
+        p, d = route[name], dist[name]
+        for s, t in zip(ss, spots[name]):
+            a, b, c = at(p, d, t - 3), at(p, d, t + 3), at(p, d, t)
+            q = math.dist(a, b) or 1
+            n = (-(b[1] - a[1]) / q, (b[0] - a[0]) / q)
+            own[s] = key
+            leds[2 * s] = (c[0] + OFF * n[0], c[1] + OFF * n[1])
+            leds[2 * s + 1] = (c[0] - OFF * n[0], c[1] - OFF * n[1])
+    tracks = []
+    for name, key, *_ in branches:
+        for o in (OFF, -OFF):
+            tracks.append([key, draw(simplify(side(route[name], o)[max(0, begin[name] - 1):], .15))])
+    for p in shared:
+        for o in (OFF, -OFF):
+            tracks.append(["shared", draw(simplify(side(p, o), .15))])
+
+    near = sorted((math.dist(leds[i], leds[j]), st[i // 2]["name"], st[j // 2]["name"])
+                  for i in range(len(leds)) for j in range(i) if i // 2 != j // 2)
+    print("closest lights", [(round(d, 1), a, b) for d, a, b in near[:8]], "| under 5:", sum(d < 5 for d, *_ in near))
+    print("stations moved most (px)", [(round(d, 1), n) for d, n in moved[:8]])
+    return leds, tracks, route, own
+
+
+leds, tracks, route, own = arrange(project, 3, 8.5, 7, (40, 24, 5.5, 4.5))
+details = [arrange(boxes[0], 5, 14, 12, (150, 80, 5, 5))[:2], arrange(boxes[1], 3, 8.5, 7, (40, 24, 5.5, 4.5))[:2]]
+for n, (spots, _) in enumerate(details):
+    for i, s in enumerate(st):
+        if not all(boxes[n].holds(p, 10) for p in spots[2 * i:2 * i + 2]) or n == 1 and s["name"] not in DELAWARE:
+            spots[2 * i] = spots[2 * i + 1] = None
 xs, ys = [p[0] for p in leds], [p[1] for p in leds]
 print("network spans x %.0f-%.0f, y %.0f-%.0f" % (min(xs), max(xs), min(ys), max(ys)))
 
@@ -354,14 +379,49 @@ def paths(ways):
     return "".join(out)
 
 
+def area(p):
+    return abs(sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:] + p[:1]))) / 2
+
+
+def patches(parts, tol, least):
+    """Closed shapes big enough to see, as one path."""
+    out = []
+    for w in parts:
+        p, h = [project(*c) for c in w], len(w) // 2
+        if not onscreen(p) or area(p) < least:
+            continue
+        q = simplify(p[:h + 1], tol)[:-1] + simplify(p[h:], tol)
+        if len(q) > 3:
+            out.append("M" + "L".join("%.1f %.1f" % c for c in q) + "Z")
+    return "".join(out)
+
+
 water = []
 for f in sorted(os.listdir(folder)):
     if f.startswith("water_"):
-        for rec, parts in shapes(f, lambda r, _: re.match(r"(Delaware|Schuylkill) Riv", r["FULLNAME"])):
-            for w in parts:
-                q = simplify([project(*c) for c in w[:len(w) // 2 + 1]], .35)[:-1] + simplify([project(*c) for c in w[len(w) // 2:]], .35)
-                if onscreen(q) and len(q) > 3:
-                    water.append("M" + "L".join("%.1f %.1f" % c for c in q) + "Z")
+        for rec, parts in shapes(f, lambda r, _: True):
+            river = re.match(r"(Delaware|Schuylkill) Riv", rec["FULLNAME"])
+            water.append(patches(parts, .35 if river else .5, 0 if river else 14))
+parks, airports, minor, counties = [], [], [], []
+for state in ("42", "34", "10", "24"):
+    for rec, parts in shapes("parks_%s.zip" % state, box):
+        if "K2180" <= rec["MTFCC"] <= "K2190" or rec["MTFCC"] in ("K2561", "K2582"):  # parks, golf courses, cemeteries
+            parks.append(patches(parts, .5, 16))
+        elif rec["MTFCC"] in ("K2451", "K2457"):
+            airports.append(patches(parts, .5, 30))
+    minor += [p for rec, parts in shapes("main_%s.zip" % state, box) if rec["MTFCC"] == "S1200" for p in parts]
+for rec, parts in shapes("counties.zip", box):
+    d = patches(parts, .6, 50)
+    if d:
+        counties.append([rec["NAME"], rec["STUSPS"], d])
+seen, lesser = set(), []
+for w in chain(minor):
+    p = simplify([project(*q) for q in w], .8)
+    key = tuple(sorted(((round(p[0][0]), round(p[0][1])), (round(p[-1][0]), round(p[-1][1])))))
+    if onscreen(p) and measure(p)[-1] > 22 and key not in seen:
+        seen.add(key)
+        lesser.append("M" + "L".join("%.0f %.0f" % q for q in p))
+print("sizes KB: parks %d, airports %d, minor roads %d, counties %d" % tuple(len("".join(x)) // 1024 for x in (parks, airports, lesser, [c[2] for c in counties])), [c[:2] for c in counties])
 roads = paths(major)
 print("sizes KB: roads %d, water %d" % (len(roads) // 1024, sum(map(len, water)) // 1024))
 
@@ -373,7 +433,7 @@ with zipfile.ZipFile(os.path.join(folder, "places.zip")) as z:
         n = re.sub(r" (city|borough|town|CDP|village|municipality)$", "", row["NAME"])
         spot_of[row["USPS"], n] = project(float(row["INTPTLAT"]), float(row["INTPTLONG"]))
 solid = [q for p in route.values() for q in p[::3]] + [tuple(q) for q in leds]
-taken = [(1440, 890, 1900, 1070), (820, 1020, 1100, 1080)]  # title, view buttons
+taken = [(60, 30, 520, 180), (700, 1020, 1220, 1080)] + [(x, y, x + w, y + h) for x, y, w, h in (b.box for b in boxes)]  # title, view buttons, boxes
 names = []
 for name, sys_, text, dx, dy, anchor in LABELS:
     i = idx[sys_, name]
@@ -382,6 +442,13 @@ for name, sys_, text, dx, dy, anchor in LABELS:
     w = len(text) * 8.6
     x -= {"start": 0, "middle": w / 2, "end": w}[anchor]
     taken.append((x, y - 14, x + w, y + 4))
+
+boxnames = []
+for (spots, _), labels in zip(details, BOX_LABELS):
+    boxnames.append([])
+    for name, sys_, text, dx, dy, anchor in labels:
+        (x, y), (x1, y1) = spots[2 * idx[sys_, name]], spots[2 * idx[sys_, name] + 1]
+        boxnames[-1].append([text, round((x + x1) / 2 + dx), round((y + y1) / 2 + dy), anchor, own[idx[sys_, name]]])
 
 
 def fit(text, x, y, per, pad):
@@ -425,9 +492,14 @@ assert own == [s["key"] for s in st], "colors differ from web/board.json"
 compact = lambda x: json.dumps(x, separators=(",", ":"))
 rows = lambda items: "[\n" + ",\n".join(map(compact, items)) + "\n]"
 with open("web/map.json", "w", encoding="utf-8", newline="\n") as f:
-    f.write('{"leds":%s,\n"tracks":%s,\n"ends":%s,\n"towns":%s,\n"signs":%s,\n"roads":%s,\n"water":%s}\n' % (
+    f.write('{"leds":%s,\n"tracks":%s,\n"ends":%s,\n"towns":%s,\n"signs":%s,\n"roads":%s,\n"minor":%s,\n"parks":%s,\n"airports":%s,\n"counties":%s,\n"water":%s,\n"boxes":%s}\n' % (
         compact([[round(x, 1), round(y, 1)] for x, y in leds]), rows({"key": k, "d": d} for k, d in tracks),
-        rows(names), rows(towns), rows(signs), compact(roads), compact("".join(water))))
+        rows(names), rows(towns), rows(signs), compact(roads), compact("".join(lesser)), compact("".join(parks)), compact("".join(airports)),
+        rows(counties), compact("".join(water)),
+        # zoom and at turn places on the map into places in the box
+        rows({"box": b.box, "zoom": round(b.scale / ZOOM, 5), "at": [round(b.x - CX * b.scale / ZOOM, 2), round(b.y - CY * b.scale / ZOOM, 2)],
+              "leds": [p and [round(p[0], 1), round(p[1], 1)] for p in spots], "tracks": [{"key": k, "d": d} for k, d in lines_], "ends": ends_}
+             for b, (spots, lines_), ends_ in zip(boxes, details, boxnames))))
 
 
 # The Center City view: true to scale, and turned so Broad Street runs straight up.

@@ -14,11 +14,14 @@ const (
 	sysRail = "R"
 	sysL    = "L"
 	sysB    = "B"
+	sysT    = "T" // trolleys, in their tunnel
+	sysP    = "P" // PATCO, in Philadelphia
 )
 
 // Station is one stop. It has two lights: 2*i runs with the station's heading
 // and 2*i+1 against it. The heading is away from Center City on Regional Rail,
-// east on the L and south on the B. Inside Center City it is toward Temple.
+// east on the L and PATCO,
+// south on the B and west on the trolleys. Inside Center City it is toward Temple.
 type Station struct {
 	Name string  `json:"name"`
 	Sys  string  `json:"sys"`
@@ -55,11 +58,19 @@ type Light struct {
 // Lights maps light number to what it shows.
 type Lights map[int]Light
 
-func loadBoard(data []byte) (*Board, error) {
+// loadBoard reads board.json, and from center.json the stations and lines that
+// only the Center City view shows. Those are numbered after the others.
+func loadBoard(data, center []byte) (*Board, error) {
 	var b Board
 	if err := json.Unmarshal(data, &b); err != nil {
 		return nil, fmt.Errorf("board.json: %w", err)
 	}
+	var extra struct{ Extra Board }
+	if err := json.Unmarshal(center, &extra); err != nil {
+		return nil, fmt.Errorf("center.json: %w", err)
+	}
+	b.Stations = append(b.Stations, extra.Extra.Stations...)
+	b.Lines = append(b.Lines, extra.Extra.Lines...)
 	b.index = make(map[string]int, len(b.Stations))
 	b.byNormal = make(map[string]int)
 	for i, s := range b.Stations {

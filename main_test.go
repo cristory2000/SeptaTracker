@@ -16,7 +16,11 @@ func testBoard(t *testing.T) *Board {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := loadBoard(data)
+	center, err := os.ReadFile("web/center.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := loadBoard(data, center)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,10 +199,10 @@ func testZip(t *testing.T) *zip.Reader {
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
 	for name, body := range map[string]string{
-		"trips.txt": "\ufeffroute_id,service_id,trip_id,trip_headsign\nL1,WK,a,Frankford\nL1,WK,late,Frankford\nB2,WK,b,NRG\n17,WK,bus,Nowhere\n",
-		"stops.txt": "stop_id,stop_name\n1,69th St Transit Center\n2,Millbourne\n3,63rd St\n4,Olney Transit Center - B2 & B3\n5,Erie\n",
+		"trips.txt": "\ufeffroute_id,service_id,trip_id,trip_headsign\nL1,WK,a,Frankford\nL1,WK,late,Frankford\nB2,WK,b,NRG\nT4,WK,t,13th-Market\n17,WK,bus,Nowhere\n",
+		"stops.txt": "stop_id,stop_name\n1,69th St Transit Center\n2,Millbourne\n3,63rd St\n4,Olney Transit Center - B2 & B3\n5,Erie\n6,Woodland Av & 42nd St\n7,40th St Portal\n8,37th-Spruce\n",
 		// Out of order on purpose.
-		"stop_times.txt":     "trip_id,arrival_time,departure_time,stop_id,stop_sequence\na,08:04:00,08:04:00,3,3\na,08:00:00,08:00:00,1,1\na,08:02:00,08:02:00,2,2\nlate,24:10:00,24:10:00,1,1\nlate,24:20:00,24:20:00,2,2\nb,08:00:00,08:00:00,4,1\nb,08:05:00,08:05:00,5,2\nbus,08:00:00,08:00:00,1,1\n",
+		"stop_times.txt":     "trip_id,arrival_time,departure_time,stop_id,stop_sequence\na,08:04:00,08:04:00,3,3\na,08:00:00,08:00:00,1,1\na,08:02:00,08:02:00,2,2\nlate,24:10:00,24:10:00,1,1\nlate,24:20:00,24:20:00,2,2\nb,08:00:00,08:00:00,4,1\nb,08:05:00,08:05:00,5,2\nt,09:00:00,09:00:00,6,1\nt,09:01:00,09:01:00,7,2\nt,09:03:00,09:03:00,8,3\nbus,08:00:00,08:00:00,1,1\n",
 		"calendar.txt":       "service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nWK,1,1,1,1,1,0,0,20261220,20270220\n",
 		"calendar_dates.txt": "service_id,date,exception_type\nWK,20261225,2\n",
 	} {
@@ -222,12 +226,12 @@ func testZip(t *testing.T) *zip.Reader {
 
 func TestTimetable(t *testing.T) {
 	b := testBoard(t)
-	tt, err := parseTimetable(testZip(t), b, "v1")
+	tt, err := parseTimetable(testZip(t), b, septaRoutes, "v1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(tt.Trips) != 3 {
-		t.Fatalf("got %d trips, want 3", len(tt.Trips))
+	if len(tt.Trips) != 4 {
+		t.Fatalf("got %d trips, want 4", len(tt.Trips))
 	}
 	zone, err := time.LoadLocation("America/New_York")
 	if err != nil {
@@ -251,7 +255,8 @@ func TestTimetable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		lights := b.timetableLights([]*Timetable{tt}, now)
+		lights := Lights{}
+		b.timetableLights(lights, []*Timetable{tt}, nil, now)
 		var got []string
 		for i, s := range b.Stations {
 			if _, ok := lights[2*i]; ok { // these trips all run east or south
@@ -263,6 +268,48 @@ func TestTimetable(t *testing.T) {
 		}
 		if strings.Join(got, ",") != c.want {
 			t.Errorf("%s: got %q, want %q", c.when, strings.Join(got, ","), c.want)
+		}
+	}
+}
+
+// A trolley that is 2 minutes late is where the timetable had it 2 minutes ago.
+func TestTrolleyDelay(t *testing.T) {
+	b := testBoard(t)
+	tt, err := parseTimetable(testZip(t), b, septaRoutes, "v1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	delays := map[string]int{}
+	for _, answer := range []string{
+		`[]`, // no trolleys on a route
+		`{"bus":[{"trip":"t","late":2,"Offset_sec":"125"},{"trip":"x","late":998,"Offset_sec":"0"},{"trip":null,"late":1}]}`,
+	} {
+		if err := readDelays([]byte(answer), delays); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(delays) != 1 || delays["t"] != 125 {
+		t.Fatalf("delays %v, want only t at 125", delays)
+	}
+	portal, spruce := 2*mustFind(t, b, sysT, "40th St Portal")+1, 2*mustFind(t, b, sysT, "37th-Spruce")+1 // eastbound
+	for _, c := range []struct {
+		minute int
+		delays map[string]int
+		at     int
+		text   string
+	}{
+		{3, nil, spruce, "to 13th-Market, by timetable"},
+		{4, delays, portal, "to 13th-Market, 2 min late"},
+		{5, nil, -1, ""},
+	} {
+		lights := Lights{}
+		b.timetableLights(lights, []*Timetable{tt}, c.delays, time.Date(2026, 12, 21, 9, c.minute, 0, 0, time.UTC))
+		if c.at < 0 {
+			if len(lights) != 0 {
+				t.Errorf("9:%02d: %v, want nothing", c.minute, lights)
+			}
+		} else if len(lights) != 1 || lights[c.at].Text != c.text {
+			t.Errorf("9:%02d: %v, want %q at %d", c.minute, lights, c.text, c.at)
 		}
 	}
 }

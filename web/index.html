@@ -17,11 +17,10 @@ svg{position:absolute;inset:0;width:100%;height:100%}
 [data-view=circuit]{--low:.2}
 [data-view=green]{--low:.2}
 [data-view=map]{--low:.1}
-[data-view=center]{--low:.06}
+[data-view=center]{--low:.3}
 #night{position:fixed;right:4.4%;bottom:1.6vh;font:inherit;font-size:max(13px,.8vw);padding:.3em 1.1em;color:#a3a09a;background:#000;border:1px solid #4a4030;border-radius:99px;cursor:pointer;transition:opacity .3s}
 #night:focus-visible{outline:2px solid #fff;outline-offset:2px}
 [data-view=green] #night{color:#b9b7a6;background:#0c2119;border-color:#4d4a33}
-[data-view=center] #night{color:#4a3419;background:#dcc594;border-color:#6b4d2a}
 [data-view=green] #lights,.dark #lights{animation:breathe 4.5s ease-in-out infinite alternate}
 [data-view=green] .lamp,[data-view=metal] .lamp,[data-view=map] .lamp,.dark .lamp{mix-blend-mode:screen}
 [data-view=green] .name{fill:#aeb0a2}
@@ -41,11 +40,8 @@ svg{position:absolute;inset:0;width:100%;height:100%}
 [data-view=map] .sign{fill:#3f2c0b;stroke:#b3955a}
 [data-view=map] #views button,[data-view=map] #night{color:#24231e;background:#a9a48e;border-color:#5f5b4c}
 [data-view=map] #views button[aria-pressed=true]{color:#f4f0df;background:#4d4a41}
-[data-view=center]{--show:.85;background:color-mix(in srgb,#000 calc(100%*var(--dark,0)),#b99b66);transition:background 2s}
-[data-view=center] text{fill:#3b2a17;font-family:"Palatino Linotype","Book Antiqua",Palatino,Georgia,serif}
-[data-view=center] .quiet{fill:#6b4d2a;font-style:italic}
-[data-view=center] .halo{paint-order:stroke;stroke:#dcc594;stroke-width:5;stroke-linejoin:round}
-[data-view=center] .led:hover .pad,[data-view=center] .led:focus-visible .pad{stroke:#000}
+[data-view=center]{background:#05060b}
+[data-view=center] text{paint-order:stroke;stroke:#0b0a0d;stroke-width:5;stroke-linejoin:round}
 text{fill:#f0eee9;font-size:17px}
 /* The plate is only as bright as the room, so the LEDs can outshine it. */
 [data-view=metal]{background:#000;--show:.75;--day:.72;--low:.035}
@@ -80,8 +76,6 @@ text{fill:#f0eee9;font-size:17px}
 #views button[aria-pressed=true]{color:#f0eee9;background:#2b2415}
 [data-view=green] #views button{color:#b9b7a6;background:#0c2119;border-color:#4d4a33}
 [data-view=green] #views button[aria-pressed=true]{color:#e6e2d0;background:#1f4636}
-[data-view=center] #views button{color:#4a3419;background:#dcc594;border-color:#6b4d2a}
-[data-view=center] #views button[aria-pressed=true]{color:#f3e6c6;background:#5a3f20}
 .dark #views button,.dark #night{color:#a3a09a;background:#000;border-color:#3a3a3a}
 .dark #views button[aria-pressed=true]{color:#f0eee9;background:#262626}
 #views button:focus-visible{outline:2px solid #fff;outline-offset:2px}
@@ -94,7 +88,7 @@ text{fill:#f0eee9;font-size:17px}
 <div id="views" role="group" aria-label="View"><button type="button" data-view="circuit">Circuit</button><button type="button" data-view="green">Green board</button><button type="button" data-view="map">Map</button><button type="button" data-view="center">Center City</button><button type="button" data-view="metal">Brushed metal</button></div>
 <script type="module">
 const [board, map, center, names] = await Promise.all(["board.json", "map.json", "center.json", "names.json"].map(async f => (await fetch(f)).json()));
-const { stations, core } = board;
+const { core } = board, stations = [...board.stations, ...center.extra.stations]; // only Center City shows the extra ones
 const W = 1920, H = 1080;
 const svg = document.getElementById("board");
 const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -122,7 +116,7 @@ const write = (cls, list) => list.map(([t, x, y, a = "start"]) => `<text class="
 const views = {
   // 45-degree tracks, with rivers, highways and towns placed by hand to suit them.
   circuit: {
-    leds: stations.flatMap(s => s.leds), tracks: board.tracks, line: 2.4, pad: 3.7, lamp: 1,
+    leds: stations.flatMap(s => s.leds ?? [null, null]), tracks: board.tracks, line: 2.4, pad: 3.7, lamp: 1,
     ends: names.ends, names: names.circuit,
     background: () => `<path class="river" stroke-width="18" d="M151 0L480 329H790L870 409H905L995 499V700L940 755V950"/>`
     + `<path class="river" stroke-width="28" d="M1704 -20V216L1758 270H1830L1850 290V340L1660 530H1500L1340 690V810L1200 950H880L780 1050H330L270 1110"/>`
@@ -147,52 +141,156 @@ function random(seed) { // the same trees every time
     return ((t ^ t >>> 14) >>> 0) / 4294967296;
   };
 }
-// Center City: true to scale, on aged paper, after Thomas Holme's 1682 plan of the city.
-const PAPER = "#dcc594", SEPIA = "#4a3419";
-// Where each station's name goes: offset and anchor.
-const beside = {
-  L: [0, 32, "middle"], B: [20, 5, "start"], R: [0, -20, "middle"],
-  "L:15th St/City Hall": [-14, 32, "end"], "B:15th St/City Hall": null, "B:8th-Market": null, "B:Broad-Spring Garden": [-20, 5, "end"], "R:Penn Medicine Station": [-20, 5, "end"],
+// Center City: a slice of the city at night, with the skyline on top and the tunnels in the
+// earth below. Places are real; depths are stretched so the lines stay apart, and all but
+// the biggest buildings are made up. center.json is flat, and deep() and slant() stand it up.
+const slant = (x, y, z = 0) => [70 + x * .83 + (H - y) * .2, 225 + y * .31 - z];
+const ease = (a, b, t) => { t = Math.max(0, Math.min(1, t)); return a + (b - a) * t * t * (3 - 2 * t); };
+const deep = { // height of each line above the street at a place on the flat plan
+  rail: (x, y) => x < 930 ? ease(22, -195, (x - 625) / 270) : ease(24, -195, (y - 60) / 330),
+  L: (x, y) => x > 1500 ? ease(26, -307, (y - 170) / 330) : -307,
+  B: (x, y) => x > 1075 && y > 90 ? ease(-490, -382, (y - 100) / 300) - ease(0, 20, (y - 420) / 85) : -490,
+  T: (x, y) => ease(0, -237, (x - 100) / 260) * (x < 400 ? ease(0, 1, (y - 480) / 60) : 1), // T1 comes up at 36th St, the others at 40th
+  P: (x, y) => x > 1370 ? ease(-430, 60, (x - 1370) / 215) : ease(-430, -505, (y - 400) / 280),
 };
-function plan() {
-  const r = random(1682), both = (d, w, edge) => `<path d="${d}" fill="none" stroke="${SEPIA}" stroke-opacity="${edge}" stroke-width="${w + 1.5}" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="${PAPER}" stroke-width="${w}" stroke-linejoin="round"/>`;
-  let o = `<radialGradient id="age" gradientUnits="userSpaceOnUse" cx="960" cy="520" r="1180"><stop offset=".45" stop-color="#8a5a22" stop-opacity="0"/><stop offset="1" stop-color="#5f3810" stop-opacity=".6"/></radialGradient>`
-    + `<pattern id="waves" width="46" height="13" patternUnits="userSpaceOnUse"><rect width="46" height="13" fill="#b3b08c"/><path d="M2 4q5-3 10 0t10 0M25 10q5-3 10 0t10 0" fill="none" stroke="#4b5a55" stroke-opacity=".5"/></pattern>`
-    + `<rect width="${W}" height="${H}" fill="#d0b580"/>`
-    + `<path d="${center.water}" fill="none" stroke="${SEPIA}" stroke-width="4" stroke-linejoin="round"/><path d="${center.water}" fill="url(#waves)" stroke="#b3b08c" stroke-width="1"/>`
-    + both(center.grid, 2.6, .5) + both(center.main, 6, .75);
-  for (const [name, x, y] of center.squares) {
-    o += `<rect x="${x - 25}" y="${y - 25}" width="50" height="50" fill="#a9ac70" stroke="${SEPIA}" stroke-width="1.5"/>`;
-    for (let n = 0; n < 16; n++) o += `<circle cx="${x - 18 + n % 4 * 12 + r() * 3 - 1.5}" cy="${y - 18 + (n >> 2) * 12 + r() * 3 - 1.5}" r="4" fill="#7c8a4c" stroke="#3f4a22" stroke-width=".8"/>`;
-    o += `<text class="halo" x="${x}" y="${name === "Franklin" ? y - 32 : y + 41}" text-anchor="middle" style="font-size:13px;font-style:italic">${name} Sq.</text>`;
+const level = { R: "rail", L: "L", B: "B", T: "T", P: "P" };
+const stand = (k, x, y) => slant(x, y, deep[k](x, y));
+const points = d => d.slice(1).split("L").map(p => p.split(" ").map(Number));
+function fine(way) { // a point every few pixels, so a path can follow the slopes
+  const out = [way[0]];
+  for (let n = 1; n < way.length; n++) {
+    const [a, b] = way[n - 1], [c, d] = way[n], pieces = Math.ceil(Math.hypot(c - a, d - b) / 8);
+    for (let p = 1; p <= pieces; p++) out.push([a + (c - a) * p / pieces, b + (d - b) * p / pieces]);
   }
-  for (const [name, x, y] of center.streets) o += `<text class="halo" x="${x}" y="${y}" text-anchor="middle" style="font-size:11.5px;font-style:italic;stroke-width:4">${name}</text>`;
-  for (const [name, x, y] of center.areas) o += `<text class="halo" x="${x}" y="${y}" text-anchor="middle" style="font-size:15px;letter-spacing:.22em;fill:#7a5526">${name.toUpperCase()}</text>`;
-  o += `<rect width="${W}" height="${H}" fill="url(#age)"/>`;
-  for (const { d } of center.tracks) o += `<path d="${d}" fill="none" stroke="${PAPER}" stroke-width="7"/>`;
-  return o;
+  return out;
+}
+const join = list => "M" + list.map(p => p.map(v => v.toFixed(1)).join(" ")).join("L");
+
+// Each kind of train: cars, length and height of one, and what is on its roof.
+const cars = { R: [3, 17, 10, "wire"], L: [2, 17, 9], B: [2, 17, 9], P: [2, 17, 9], T: [1, 21, 10, "pole"] };
+function roof(kind, x, y, way) {
+  if (kind === "pole") return `<path d="M${x} ${y}l${6 * way} -7l${-7 * way} -6M${x - 8} ${y - 13}h14" fill="none" stroke="#fff" stroke-width="1.6"/>`;
+  return `<path d="M${x - 5} ${y}l5 -5l5 5M${x - 6} ${y - 5}h12" fill="none" stroke="#fff" stroke-width="1.2"/>`;
+}
+// A lit train along a screen path that starts at its nose and runs back.
+function carriages(path, sys, color, beam = true) {
+  const [count, long, high, top] = cars[sys], far = [0];
+  for (let n = 1; n < path.length; n++) far.push(far[n - 1] + Math.hypot(path[n][0] - path[n - 1][0], path[n][1] - path[n - 1][1]));
+  const at = t => {
+    const n = Math.max(1, far.findIndex(v => v >= t)), f = Math.min(1, (t - far[n - 1]) / (far[n] - far[n - 1] || 1));
+    return [path[n - 1][0] + (path[n][0] - path[n - 1][0]) * f, path[n - 1][1] + (path[n][1] - path[n - 1][1]) * f];
+  };
+  let glow = "", body = "", front = "";
+  for (let n = 0; n < count && n * (long + 2) + long < far.at(-1); n++) {
+    const a = at(n * (long + 2)), b = at(n * (long + 2) + long), d = Math.hypot(a[0] - b[0], a[1] - b[1]) || 1, ux = (a[0] - b[0]) / d, uy = (a[1] - b[1]) / d;
+    const steep = Math.abs(uy) > .75, w = steep ? 5 : 0, up = steep ? high : 0;
+    const box = join(steep ? [[a[0] - w, a[1] - up], [b[0] - w, b[1] - up], [b[0] + w, b[1] - up], [a[0] + w, a[1] - up]] : [a, b, [b[0], b[1] - high], [a[0], a[1] - high]]) + "Z";
+    const stripe = (f, t, h, c, width, more = "") => `<path d="${join([[a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f - h], [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - h]])}" stroke="${c}" stroke-width="${width}" ${more}/>`;
+    glow += box;
+    body += `<path d="${box}" fill="${color}" stroke="${color}" stroke-width="3.5" stroke-linejoin="round"/>` + stripe(.1, .9, steep ? high : high * .62, "#fffdf2", sys === "T" ? 5 : 4, `stroke-dasharray="4 2"`);
+    if (!steep) body += stripe(0, 1, high * 1.12, "#fff", .9);
+    if (top && !steep && n === (count > 1 ? 1 : 0)) body += roof(top, (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - high - 1, Math.sign(ux) || 1);
+    if (!n) { // a headlight
+      const x = a[0] + ux * 3, y = a[1] + uy * 3 - (steep ? high : high * .35);
+      front = `<path d="${join([[x, y], [x + ux * 24 - uy * 5, y + uy * 24 + ux * 5], [x + ux * 24 + uy * 5, y + uy * 24 - ux * 5]])}Z" fill="#fffbe0" opacity=".2"/><circle cx="${x}" cy="${y}" r="2.6" fill="#fff"/>`;
+    }
+  }
+  const halo = [[20, .1], [13, .16], [8, .3]].map(([w, o]) => `<path d="${glow}" fill="none" stroke="${color}" stroke-width="${w}" stroke-linejoin="round" opacity="${o}"/>`).join("");
+  return halo + (beam ? front : "") + body;
+}
+
+// What to call each station there, and where: offset and anchor. The others share a name already shown.
+const tags = {
+  "R:Gray 30th St Station": ["30th St", -8, -40], "R:Suburban Station": ["Suburban", 0, -42], "R:Jefferson Station": ["Jefferson", 0, -42], "R:Penn Medicine Station": ["Penn Medicine", 22, 34, "start"],
+  "L:40th St": ["40th", 0, 42], "L:34th St": ["34th", 0, 42], "L:Drexel Station at 30th St": ["30th", 0, 42], "L:15th St/City Hall": ["15th", 0, -24], "L:13th St": ["13th", 0, -24], "L:8th-Market": ["8th", 0, -24],
+  "L:5th St/Independence Hall": ["5th", 0, -24], "L:2nd St": ["2nd", 0, -24], "L:Spring Garden": ["Spring Garden", 24, 6, "start"],
+  "B:Fairmount": ["Fairmount", -24, 6, "end"], "B:Broad-Spring Garden": ["Spring Garden", -24, 6, "end"], "B:Race-Vine": ["Race-Vine", 26, 8, "start"], "B:15th St/City Hall": ["City Hall", 26, 8, "start"],
+  "B:Walnut-Locust": ["Walnut-Locust", 26, -6, "start"], "B:Lombard-South": ["Lombard-South", -24, 10, "end"], "B:Chinatown": ["Chinatown", 26, 10, "start"],
+  "T:13th St": ["", 0, 0], "T:15th St/City Hall": ["", 0, 0], "T:19th St": ["19th", 0, 36], "T:22nd St": ["22nd", 0, 36], "T:Drexel Station at 30th St": ["30th", 0, 36], "T:33rd St": ["33rd", 0, 36], "T:36th-Sansom": ["36th", 22, 20, "start"], "T:37th-Spruce": ["37th", -24, 12, "end"], "T:36th St Portal": ["36th St Portal", -24, -8, "end"], "T:40th St Portal": ["40th St Portal", -24, -16, "end"],
+  "P:15-16th and Locust": ["15-16th", -6, -28], "P:12-13th and Locust": ["12-13th", 0, 36], "P:9-10th and Locust": ["9-10th", 0, 36], "P:Franklin Square": ["Franklin Sq", 26, 14, "start"],
+};
+const STONE = "#141826", TRIM = "#55617a", LAMPLIGHT = "#ffcf7a";
+function skyline() {
+  const flat = center.water.split("Z").filter(Boolean).map(points);
+  const wet = (x, y) => {
+    let inside = false;
+    for (const ring of flat) for (let i = 0, j = ring.length - 1; i < ring.length; j = i++)
+      if (ring[i][1] > y !== ring[j][1] > y && x < (ring[j][0] - ring[i][0]) * (y - ring[i][1]) / (ring[j][1] - ring[i][1]) + ring[i][0]) inside = !inside;
+    return inside;
+  };
+  // Keep buildings off the tracks that run above the street.
+  const open = center.tracks.flatMap(({ key, d }) => fine(points(d)).filter(([x, y], n) => n % 3 === 0 && deep[key](x, y) > -60));
+  const block = (x, y, w, d, h, lit) => {
+    const [g1, g2, g3] = [slant(x + w, y), slant(x + w, y + d), slant(x, y + d)], [t0, t1, t2, t3] = [slant(x, y, h), slant(x + w, y, h), slant(x + w, y + d, h), slant(x, y + d, h)];
+    const face = join([g3, g2, t2, t3]) + "Z";
+    return `<path d="${face}" fill="${STONE}"/>${h > 9 ? `<path d="${face}" fill="url(#lit${lit})" stroke="none"/>` : ""}<path d="${join([g2, g1, t1, t2])}Z" fill="#0d1019"/><path d="${join([t0, t1, t2, t3])}Z" fill="#1c2131"/>`;
+  };
+  const r = random(1682), all = [];
+  for (let y = 14; y < 1060; y += 46) for (let x = 12; x < 1900; x += 40) {
+    const w = 20 + r() * 10, d = 22 + r() * 10, tall = 92 * Math.exp(-(((x - 960) / 190) ** 2) - ((y - 560) / 130) ** 2), h = 5 + r() * 9 + tall * (.35 + r() * .75), lit = r() > .5 ? 1 : 2;
+    if (r() < .2 || Math.abs(x - 1006) < 48 && Math.abs(y - 534) < 62 || [[x, y], [x + w, y], [x + w, y + d], [x, y + d]].some(p => wet(...p))
+      || open.some(p => Math.hypot(p[0] - x - w / 2, (p[1] - y - d / 2) * .8) < 34)) continue;
+    all.push([y + d, block(x, y, w, d, h, lit)]);
+  }
+  const [x, y] = slant(1020, 560, 30); // City Hall and its tower, then 30th Street Station
+  all.push([585, block(990, 528, 60, 56, 30, 1) + `<path d="M${x - 9} ${y + 4}V${y - 53}L${x - 5} ${y - 58}V${y - 75}L${x} ${y - 104}L${x + 5} ${y - 75}V${y - 58}L${x + 9} ${y - 53}V${y + 4}Z" fill="#20273a" stroke="${TRIM}" stroke-width="1.3"/><circle cx="${x}" cy="${y - 44}" r="4" fill="${LAMPLIGHT}"/>`]);
+  all.push([560, block(548, 512, 78, 62, 24, 1)]);
+  return `<g stroke="#2c3550" stroke-opacity=".75" stroke-width=".9" stroke-linejoin="round">${all.sort((a, b) => a[0] - b[0]).map(b => b[1]).join("")}</g>`;
+}
+function slice() {
+  const [back, backR, front, left] = [[0, 0], [W, 0], [W, H], [0, H]].map(p => slant(...p)), [x0, top] = left, [x1] = front, tall = 440, base = top + tall, rise = front[1] - backR[1];
+  const soil = ["#2a1e17", "#221a18", "#1a161a", "#100f16"], seam = (n, x) => top + tall * [0, .2, .46, .74][n] + (n ? 9 * Math.sin(x / 130 + n * 2) + 5 * Math.sin(x / 47 + n) : 0);
+  let o = `<defs><filter id="haze" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="34"/></filter><linearGradient id="gloom" x2="0" y2="1"><stop offset="0" stop-opacity="0"/><stop offset="1" stop-opacity=".55"/></linearGradient>`
+    + `<pattern id="lit1" width="5" height="6" patternUnits="userSpaceOnUse"><rect x="1" y="1" width="2" height="2.6" fill="${LAMPLIGHT}" opacity=".72"/></pattern><pattern id="lit2" width="7" height="9" patternUnits="userSpaceOnUse"><rect x="1" y="2" width="2" height="2.6" fill="${LAMPLIGHT}" opacity=".68"/><rect x="4" y="6" width="2" height="2" fill="${LAMPLIGHT}" opacity=".32"/></pattern></defs>`
+    + `<rect width="${W}" height="${H}" fill="#05060b"/><ellipse cx="1060" cy="330" rx="760" ry="170" fill="#b0642c" opacity=".22" filter="url(#haze)"/>`;
+  soil.forEach((color, n) => {
+    const line = Array.from({ length: 134 }, (_, i) => Math.min(x1, x0 + i * 12)).map(x => [x, seam(n, x)]), y = seam(n, x1);
+    o += `<path d="${join(line)}V${base}H${x0}Z" fill="${color}"/><path d="M${x1} ${y}L${backR[0]} ${y - rise}V${base - rise}L${x1} ${base}Z" fill="${color}"/>` + (n ? `<path d="${join(line)}" fill="none" stroke="#5c4433" stroke-opacity=".5" stroke-width="1.2"/>` : "");
+  });
+  const r = random(7), stones = Array.from({ length: 620 }, () => `M${(x0 + 4 + r() * (x1 - x0 - 16)).toFixed(0)} ${(top + 8 + r() * (tall - 14)).toFixed(0)}h${(2 + r() * 7).toFixed(0)}`).join("");
+  o += `<path d="${join([front, backR])}V${base - rise}L${x1} ${base}Z" opacity=".4"/><path d="${stones}" stroke="#5c4433" stroke-opacity=".28" stroke-linecap="round" stroke-width="2.4"/><rect x="${x0}" y="${top}" width="${x1 - x0}" height="${tall}" fill="url(#gloom)"/>`
+    + `<path d="M${x0} ${top}V${base}H${x1}L${backR[0]} ${base - rise}V${backR[1]}M${x1} ${top}V${base}" fill="none" stroke="${TRIM}" stroke-opacity=".55" stroke-width="1.4"/>`;
+  const [ox, oy] = slant(0, 0);
+  return o + `<clipPath id="street"><rect width="${W}" height="${H}"/></clipPath><g transform="matrix(.83 0 -.2 .31 ${ox} ${oy})" clip-path="url(#street)"><rect width="${W}" height="${H}" fill="#0c0f18"/><path d="${center.water}" fill="#0a2233" stroke="#1f4d68" stroke-width="2.4"/>`
+    + `<path d="${center.grid}" fill="none" stroke="#4a3d2a" stroke-opacity=".5" stroke-width="1.6"/><path d="${center.main}" fill="none" stroke="#c98f3e" stroke-opacity=".75" stroke-width="3"/></g><path d="${join([back, backR, front, left])}Z" fill="none" stroke="${TRIM}" stroke-width="2"/>` + skyline();
+}
+let model; // the slice never changes, so draw it once
+function scene() {
+  let o = model ??= slice();
+  const bores = center.tracks.map(({ key, d }) => [key, fine(points(d)).filter(([x, y]) => x > 0 && x < W - 5 && y > 2 && y < (key === "B" ? 900 : H - 2))]).filter(([, p]) => p.length > 1);
+  for (const key of ["B", "P", "L", "T", "rail"]) { // deepest first
+    const own = bores.filter(b => b[0] === key).map(([, p]) => join(p.map(q => stand(key, ...q))));
+    const line = (color, width, opacity) => own.map(d => `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" opacity="${opacity}"/>`).join("");
+    o += line("#040406", 18, .8) + line(hue[key], 13, .13) + line(hue[key], 2.2, .75);
+  }
+  let names = "";
+  for (const [i, x, y] of center.stations) {
+    const { name, sys } = stations[i], key = level[sys], [px, py] = stand(key, x, y), tag = tags[`${sys}:${name}`];
+    if (!tag) continue;
+    o += `<ellipse cx="${px}" cy="${py}" rx="17" ry="10" fill="#0b0a0d" fill-opacity=".6" stroke="#f2f0ea" stroke-opacity=".7" stroke-width="1.4"/>`;
+    names += `<text x="${px + tag[1]}" y="${py + tag[2]}" text-anchor="${tag[3] ?? "middle"}" style="font-size:${sys === "R" ? 25 : 19}px">${tag[0]}</text>`;
+  }
+  view.leds.forEach((p, i) => { if (p) o += `<circle class="led" tabindex="0" role="button" aria-label="${esc(labels[i])}" data-i="${i}" cx="${p[0]}" cy="${p[1]}" r="9" fill="transparent"/>`; });
+  let x = 830;
+  for (const [sys, name] of [["R", "Regional Rail"], ["L", "Market-Frankford"], ["B", "Broad Street"], ["T", "Trolleys"], ["P", "PATCO"]]) {
+    const [count, long] = cars[sys], w = count * (long + 2);
+    names += carriages([[x + w, 88], [x - 20, 88]], sys, hue[level[sys]], false) + `<text x="${x + w + 14}" y="90" style="font-size:18px">${name}</text>`;
+    x += w + name.length * 8.6 + 60;
+  }
+  return o + names + `<text class="name" x="70" y="92">Philadelphia</text><text x="72" y="122" style="font-size:18px;fill:#c9a06a">Beneath the city</text><text id="read" class="quiet" x="72" y="152" aria-live="polite"></text>`;
 }
 views.center = {
-  hue: ink, motto: "after Thomas Holme's plan of 1682", leds: center.leds, tracks: center.tracks, line: 2.4, pad: 5, padFill: PAPER, lamp: 1, rings: false, background: plan,
-  track: k => hue[k], label: () => "#3b2a17", tail: [46, 8],
-  ends: center.stations.flatMap(([i, x, y, key]) => {
-    const { name, sys } = stations[i], put = `${sys}:${name}` in beside ? beside[`${sys}:${name}`] : beside[sys];
-    return put ? [[name.replace(/^Gray |\/Independence Hall$/, "").replace("Drexel Station at", "Drexel,"), x + put[0], y + put[1], put[2], key]] : []; // null: named once already
-  }),
-  title: () => {
-    const x = 60, y = H - 250;
-    let o = `<rect x="18" y="18" width="${W - 36}" height="${H - 36}" fill="none" stroke="${SEPIA}" stroke-width="5"/><rect x="27" y="27" width="${W - 54}" height="${H - 54}" fill="none" stroke="${SEPIA}" stroke-width="1.2"/>`
-      + `<rect x="${x}" y="${y}" width="470" height="190" fill="#e3cf9f" stroke="${SEPIA}" stroke-width="3"/><rect x="${x + 7}" y="${y + 7}" width="456" height="176" fill="none" stroke="${SEPIA}"/>`
-      + `<text x="${x + 235}" y="${y + 38}" text-anchor="middle" style="font-style:italic">A Portraiture of the City of</text><text class="name" x="${x + 235}" y="${y + 84}" text-anchor="middle">Philadelphia</text>`
-      + `<path d="M${x + 100} ${y + 102}h270" stroke="${SEPIA}"/>`;
-    ["green", "teal", "violet", "magenta", "pink", "red", "yellow", "lime"].forEach((k, i) => o += `<circle cx="${x + 34 + i * 11}" cy="${y + 124}" r="4.5" fill="${ink[k]}"/>`);
-    o += `<text x="${x + 124}" y="${y + 130}">Regional Rail</text>`;
-    for (const [t, k, dx] of [["the L", "L", 272], ["the B", "B", 364]]) o += `<circle cx="${x + dx}" cy="${y + 124}" r="7" fill="${ink[k]}"/><text x="${x + dx + 15}" y="${y + 130}">${t}</text>`;
-    return o + `<text id="read" class="quiet" x="${x + 235}" y="${y + 163}" text-anchor="middle" aria-live="polite" style="font-size:15px"></text>`;
+  leds: center.leds.map((p, i) => p && stand(level[stations[i >> 1].sys], ...p)), flat: { leds: center.leds, tracks: center.tracks, lamp: 1 }, lamp: 1, steady: true, draw: scene,
+  hue: {
+    rail: "#ffe3a3", green: "#4dff8f", violet: "#a97bff", teal: "#2ff5ea", yellow: "#ffd21f", lime: "#c8ff2e", magenta: "#ff5fe0", red: "#ff4a36", pink: "#ff8fb4",
+    L: "#3d93ff", B: "#ff8a24", T: "#3fe596", P: "#ff5a66",
   },
-  lampHTML: (g, c) => `<circle class="ping" r="7" fill="none" stroke="${c}" stroke-width="1.5" opacity="0"/><path d="M11 0Q12 5 8 8T0 11Q-6 12-8 8T-11 0Q-12-6-8-8T0-11Q5-12 8-8T11 0Z" fill="${c}" stroke="${dark(g, .45)}" stroke-width="1"/><circle r="6.6" fill="none" stroke="${light(g, .45)}" stroke-width="1.2"/><circle r="2.4" fill="${light(g, .7)}"/>`,
+  train(i, k, color) { // the cars follow the track behind the light, worked out on the flat plan
+    const { sys } = stations[i >> 1], here = center.leds[i];
+    return carriages(fine(behind(view.flat, i, level[sys], 340).map(([x, y]) => [here[0] + x, here[1] + y])).map(p => stand(level[sys], ...p)), sys, color)
+      + `<g transform="translate(${view.leds[i]})"><circle class="ping" r="8" fill="none" stroke="${color}" stroke-width="1.6" opacity="0"/></g>`;
+  },
 };
-
 // Green board: the circuit view as a real printed circuit board, with gold pads, white
 // lettering, parts, and a small display that cycles through the Regional Rail trains.
 const LCD = { x: 1530, y: 668, w: 316, h: 168 };
@@ -274,12 +372,13 @@ views.green = {
 };
 
 // Two lights per station: 2*i runs with the station's heading, 2*i+1 against it.
-const ways = { R: ["outbound", "inbound"], L: ["eastbound", "westbound"], B: ["southbound", "northbound"] };
+const ways = { R: ["outbound", "inbound"], L: ["eastbound", "westbound"], B: ["southbound", "northbound"], T: ["westbound", "eastbound"], P: ["eastbound", "westbound"] };
 const labels = stations.flatMap(({ name, sys }, i) => [0, 1].map(side =>
   `${name}, ${core.includes(i) ? ["toward Temple", "toward 30th Street"][side] : ways[sys][side]}`));
 const layer = k => k === "rail" ? 0 : k === "shared" ? 2 : 1; // "shared" is a stretch that two lines use, drawn over both
 
 function drawing({ leds, tracks, ends, names = [], line, pad, padFill = "#000", rings = true, track, label, title, background, over }) {
+  if (view.draw) return view.draw();
   let o = background();
   if (rings) for (const [x, y] of [[34, 34], [W - 34, 34], [34, H - 34], [W - 34, H - 34]])
     o += `<circle cx="${x}" cy="${y}" r="10" fill="#000" stroke="#80682f" stroke-width="5"/>`;
@@ -294,14 +393,14 @@ function drawing({ leds, tracks, ends, names = [], line, pad, padFill = "#000", 
     o += `<g class="led" tabindex="0" role="button" aria-label="${esc(labels[i])}" data-i="${i}"><circle cx="${x}" cy="${y}" r="6" fill="transparent"/><circle class="pad" cx="${x}" cy="${y}" r="${pad}" fill="${padFill}" stroke="${view.gold ?? dark(stations[i >> 1].key, .22)}" stroke-width="${view.gold ? 1.3 : 1.1}"/></g>`;
   });
   for (const [t, x, y, a, turn, k] of names) o += `<text class="stop" transform="translate(${x} ${y}) rotate(${turn})" text-anchor="${a}" style="fill:${view.lettering ? view.lettering : view.cream ? mix(hue[k], view.cream, .75) : mix(light(k, .6), "#000000", .18)}">${esc(t)}</text>`;
-  for (const [t, x, y, a, k] of ends) o += `<text x="${x}" y="${y}" text-anchor="${a}" ${title ? 'class="halo"' : ""} style="fill:${label ? label(k) : light(k, .45)}">${esc(t)}</text>`;
+  for (const [t, x, y, a, k] of ends) o += `<text x="${x}" y="${y}" text-anchor="${a}" style="fill:${label ? label(k) : light(k, .45)}">${esc(t)}</text>`;
   if (title) return o + title();
   o += (view.insets ?? []).map(inset).join("") + `<g transform="translate(${view.move ?? [0, 0]})">`;
-  o += `<text class="name" x="${W - 84}" y="${H - 112}" text-anchor="end">Philadelphia</text>`;
-  ["green", "teal", "violet", "magenta", "pink", "red", "yellow", "lime"].forEach((k, i) => o += `<circle cx="${W - 436 + i * 15}" cy="${H - 80}" r="5" fill="${hue[k]}"/>`);
-  o += `<text x="${W - 312}" y="${H - 74}">Regional Rail</text>`;
-  for (const [k, d] of [["L", 178], ["B", 118]])
-    o += `<circle cx="${W - d}" cy="${H - 80}" r="6" fill="${hue[k]}"/><text x="${W - d + 13}" y="${H - 74}">${k}</text>`;
+  o += `<text class="name" x="${W - 84}" y="${H - 138}" text-anchor="end">Philadelphia</text>`;
+  ["green", "teal", "violet", "magenta", "pink", "red", "yellow", "lime"].forEach((k, i) => o += `<circle cx="${W - 436 + i * 15}" cy="${H - 106}" r="5" fill="${hue[k]}"/>`);
+  o += `<text x="${W - 312}" y="${H - 100}">Regional Rail</text>`;
+  for (const [k, d, name] of [["L", 436, "Market-Frankford"], ["B", 250, "Broad Street"]])
+    o += `<circle cx="${W - d}" cy="${H - 80}" r="6" fill="${hue[k]}"/><text x="${W - d + 13}" y="${H - 74}">${name}</text>`;
   o += `<text id="read" class="quiet" x="${view.move ? W - 441 : W - 84}" y="${H - 42}" text-anchor="${view.move ? "start" : "end"}" aria-live="polite"></text></g>`;
   return o;
 }
@@ -426,7 +525,7 @@ views.metal = {
 };
 
 function caption() {
-  read.textContent = picked < 0 ? note || view.motto || "" : labels[picked] + (now[picked]?.t ? ": " + now[picked].t : "");
+  read.textContent = picked < 0 ? note : labels[picked] + (now[picked]?.t ? ": " + now[picked].t : "");
 }
 
 // The track behind a train, as points back from light i. A station's two lights sit on either
@@ -491,6 +590,11 @@ function drawLamp(i, { k }) {
   const g = hue[k] ? k : "rail", c = hue[g], [long, half] = look.tail || [34, 4.2];
   const lamp = lamps[i] ??= document.createElementNS("http://www.w3.org/2000/svg", "g");
   lamp.setAttribute("class", "lamp");
+  if (view.train) {
+    lamp.innerHTML = view.train(i, k, c);
+    lights.append(lamp);
+    return lamp;
+  }
   const bulb = look.lampHTML?.(g, c)
     ?? `<circle r="18" fill="url(#g${g})"/><circle class="ping" r="5" fill="none" stroke="${c}" stroke-width="1.5" opacity="0"/><circle r="4.6" fill="${light(g, .85)}"/>`;
   // A train in one of the map's boxes shows there too.

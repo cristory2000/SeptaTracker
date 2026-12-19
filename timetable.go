@@ -23,8 +23,15 @@ import (
 
 const releasesURL = "https://api.github.com/repos/septadev/GTFS/releases?per_page=8"
 
-// routes are the timetable routes shown on the board.
-var routes = map[string]string{"L1": sysL, "B1": sysB, "B2": sysB, "B3": sysB}
+// patcoURL is PATCO's own timetable, linked from ridepatco.org/developers.
+const patcoURL = "https://rapid.nationalrtap.org/GTFSFileManagement/UserUploadFiles/13562/PATCO_GTFS.zip"
+
+// Timetable routes shown on the board.
+var (
+	septaRoutes = map[string]string{"L1": sysL, "B1": sysB, "B2": sysB, "B3": sysB,
+		"T1": sysT, "T2": sysT, "T3": sysT, "T4": sysT, "T5": sysT}
+	patcoRoutes = map[string]string{"2": sysP}
+)
 
 // Service says which days a set of trips runs.
 type Service struct {
@@ -35,6 +42,7 @@ type Service struct {
 
 // Trip is one scheduled train. Times are seconds after the service day starts.
 type Trip struct {
+	ID      string `json:",omitempty"` // trolleys only, to look up delays
 	Service string
 	Sign    string
 	Stops   []int
@@ -72,9 +80,9 @@ func pick(tables []*Timetable, day time.Time) *Timetable {
 	return nil
 }
 
-// timetableLights lights the trains due now.
-func (b *Board) timetableLights(tables []*Timetable, now time.Time) Lights {
-	out := Lights{}
+// timetableLights lights the trains due now. delays, in seconds by trip, says how
+// far behind the timetable some of them are.
+func (b *Board) timetableLights(out Lights, tables []*Timetable, delays map[string]int, now time.Time) {
 	for back := 0; back <= 1; back++ { // yesterday's trips can run past midnight
 		noon := time.Date(now.Year(), now.Month(), now.Day()-back, 12, 0, 0, 0, now.Location())
 		t := pick(tables, noon)
@@ -88,18 +96,20 @@ func (b *Board) timetableLights(tables []*Timetable, now time.Time) Lights {
 			runs[id] = s.runs(noon)
 		}
 		for _, trip := range t.Trips {
-			last := len(trip.Times) - 1
+			last, sec, how := len(trip.Times)-1, sec, "by timetable"
+			if late, ok := delays[trip.ID]; ok {
+				sec, how = sec-late, lateness(late/60)
+			}
 			if sec < trip.Times[0] || sec > trip.Times[last]+30 || !runs[trip.Service] {
 				continue
 			}
 			// The light stays at the last station reached.
 			i := sort.SearchInts(trip.Times, sec+1) - 1
 			if l, forward := b.tripLine(trip); l != nil {
-				b.show(out, l, slices.Index(l.Path, trip.Stops[i]), forward, "to "+trip.Sign+", by timetable")
+				b.show(out, l, slices.Index(l.Path, trip.Stops[i]), forward, "to "+trip.Sign+", "+how)
 			}
 		}
 	}
-	return out
 }
 
 // tripLine finds the line that holds all of a trip's stops, and its direction.
@@ -172,8 +182,8 @@ func parseClock(s string) (int, error) {
 
 var platform = regexp.MustCompile(` - B\d.*$`) // "Olney Transit Center - B2 & B3"
 
-// parseTimetable reads the L and B from SEPTA's bus and metro GTFS zip.
-func parseTimetable(z *zip.Reader, b *Board, tag string) (*Timetable, error) {
+// parseTimetable reads some routes from a GTFS zip.
+func parseTimetable(z *zip.Reader, b *Board, routes map[string]string, tag string) (*Timetable, error) {
 	t := &Timetable{Tag: tag, Services: map[string]*Service{}}
 	type draft struct {
 		sys, service, sign string
@@ -209,6 +219,9 @@ func parseTimetable(z *zip.Reader, b *Board, tag string) (*Timetable, error) {
 		}
 		name := names[get("stop_id")]
 		stop, ok := b.find(d.sys, name)
+		if !ok && (d.sys == sysT || d.sys == sysP) {
+			return nil // the board shows only part of these lines
+		}
 		if !ok {
 			unknown[d.sys+" "+name] = true
 			return nil
@@ -271,17 +284,20 @@ func parseTimetable(z *zip.Reader, b *Board, tag string) (*Timetable, error) {
 	}
 
 	signs := map[string]string{} // share repeated strings
-	for _, d := range trips {
+	for id, d := range trips {
 		if len(d.stops) < 2 {
 			continue
 		}
 		if _, ok := signs[d.sign]; !ok {
 			signs[d.sign] = d.sign
 		}
-		t.Trips = append(t.Trips, Trip{d.service, signs[d.sign], d.stops, d.times})
+		if d.sys != sysT {
+			id = ""
+		}
+		t.Trips = append(t.Trips, Trip{id, d.service, signs[d.sign], d.stops, d.times})
 	}
 	if len(t.Trips) == 0 || t.Start == "" {
-		return nil, errors.New("no L or B trips found")
+		return nil, errors.New("no trips found")
 	}
 	return t, nil
 }
@@ -451,17 +467,54 @@ func (l *Library) download(ctx context.Context, tag, url string) (*Timetable, er
 	if err != nil {
 		return nil, err
 	}
-	t, err := parseTimetable(iz, l.board, tag)
+	t, err := parseTimetable(iz, l.board, septaRoutes, tag)
 	if err != nil {
 		return nil, err
 	}
+	return t, t.save(l.path(tag))
+}
+
+func (t *Timetable) save(path string) error {
 	data, err := json.Marshal(t)
 	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(path+".tmp", data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+// patco returns PATCO's timetable, or the copy on disk if it can't be fetched.
+func (l *Library) patco(ctx context.Context) (*Timetable, error) {
+	path := filepath.Join(l.dir, "patco-"+l.stamp+".json")
+	t, err := l.downloadPatco(ctx)
+	if err != nil {
+		if old, oldErr := readTimetable(path); oldErr == nil {
+			return old, err
+		}
 		return nil, err
 	}
-	tmp := l.path(tag) + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+	return t, t.save(path)
+}
+
+func (l *Library) downloadPatco(ctx context.Context) (*Timetable, error) {
+	if err := os.MkdirAll(l.dir, 0o755); err != nil {
 		return nil, err
 	}
-	return t, os.Rename(tmp, l.path(tag))
+	res, err := l.get(ctx, patcoURL)
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	f, size, err := l.spill(io.LimitReader(res.Body, 16<<20))
+	if err != nil {
+		return nil, err
+	}
+	defer discard(f)
+	z, err := zip.NewReader(f, size)
+	if err != nil {
+		return nil, err
+	}
+	return parseTimetable(z, l.board, patcoRoutes, "PATCO")
 }

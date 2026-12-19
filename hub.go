@@ -11,10 +11,13 @@ import (
 )
 
 const (
-	tick       = 5 * time.Second  // how often L and B lights are worked out
+	tick       = 5 * time.Second  // how often timetable lights are worked out
 	railEvery  = 30 * time.Second // how often TrainView is asked
 	railStale  = 3 * time.Minute  // when the page says the data is old
 	railExpire = 10 * time.Minute // when old Regional Rail lights go out
+
+	delaysEvery  = time.Minute      // how often SEPTA is asked how late the trolleys are
+	delaysExpire = 10 * time.Minute // when old trolley delays are dropped
 )
 
 // update is one message to the page. A null light is off.
@@ -44,6 +47,12 @@ type Hub struct {
 	railAt      time.Time       // last good answer
 	railAsked   time.Time
 	railBusy    bool
+
+	patco       []*Timetable // one at most
+	delays      map[string]int
+	delaysAt    time.Time
+	delaysAsked time.Time
+	delaysBusy  bool
 }
 
 func newHub(b *Board, lib *Library, client *http.Client, zone *time.Location) *Hub {
@@ -58,9 +67,11 @@ func (h *Hub) run(ctx context.Context) {
 		err    error
 	}
 	railDone := make(chan railResult, 1)
+	delaysDone := make(chan map[string]int, 1) // nil if SEPTA did not answer
+	patco := make(chan *Timetable)
 	tables := make(chan []*Timetable)
 	tableErr := make(chan error)
-	go h.keepTimetables(ctx, tables, tableErr)
+	go h.keepTimetables(ctx, tables, patco, tableErr)
 
 	ticker := time.NewTicker(tick)
 	defer ticker.Stop()
@@ -82,6 +93,13 @@ func (h *Hub) run(ctx context.Context) {
 				h.rail, h.railWays = h.board.railLights(r.trains, h.railWays)
 				h.railAt = time.Now()
 			}
+		case d := <-delaysDone:
+			h.delaysBusy = false
+			if d != nil {
+				h.delays, h.delaysAt = d, time.Now()
+			}
+		case t := <-patco:
+			h.patco = []*Timetable{t}
 		case t := <-tables:
 			h.tables, h.tableFailed = t, false
 		case <-tableErr:
@@ -101,13 +119,30 @@ func (h *Hub) run(ctx context.Context) {
 				railDone <- railResult{trains, err}
 			}()
 		}
+		if !h.delaysBusy && now.Sub(h.delaysAsked) >= delaysEvery {
+			h.delaysBusy, h.delaysAsked = true, now
+			go func() {
+				ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+				defer cancel()
+				d, err := fetchDelays(ctx, h.client)
+				if err != nil {
+					log.Printf("trolleys: %v", err)
+				}
+				delaysDone <- d
+			}()
+		}
 		h.refresh(now)
 	}
 }
 
 // refresh works out the lights and sends only what changed.
 func (h *Hub) refresh(now time.Time) {
-	next := h.board.timetableLights(h.tables, now.In(h.zone))
+	next, delays := Lights{}, h.delays
+	if now.Sub(h.delaysAt) >= delaysExpire {
+		delays = nil
+	}
+	h.board.timetableLights(next, h.tables, delays, now.In(h.zone))
+	h.board.timetableLights(next, h.patco, nil, now.In(h.zone))
 	if now.Sub(h.railAt) < railExpire {
 		for i, s := range h.rail {
 			next[i] = s
@@ -154,17 +189,17 @@ func (h *Hub) makeNote(now time.Time) string {
 	case h.railAt.IsZero() && !h.railBusy && !h.railAsked.IsZero():
 		return "Can't reach SEPTA for Regional Rail"
 	case len(h.tables) == 0 && h.tableFailed:
-		return "Can't get the L and B timetable"
+		return "Can't get the subway timetable"
 	case len(h.tables) == 0:
-		return "Getting the L and B timetable"
+		return "Getting the subway timetable"
 	case pick(h.tables, now.In(h.zone)) == nil:
-		return "No L and B timetable for today"
+		return "No subway timetable for today"
 	}
 	return ""
 }
 
 // keepTimetables loads what is on disk, then checks for new releases twice a day.
-func (h *Hub) keepTimetables(ctx context.Context, out chan<- []*Timetable, failed chan<- error) {
+func (h *Hub) keepTimetables(ctx context.Context, out chan<- []*Timetable, patco chan<- *Timetable, failed chan<- error) {
 	if t := h.lib.cached(); len(t) > 0 {
 		select {
 		case out <- t:
@@ -191,6 +226,20 @@ func (h *Hub) keepTimetables(ctx context.Context, out chan<- []*Timetable, faile
 		} else {
 			select {
 			case out <- t:
+			case <-ctx.Done():
+				return
+			}
+		}
+		// Only the Center City view shows PATCO, so a problem here is not worth a note.
+		work, cancel = context.WithTimeout(ctx, time.Minute)
+		p, err := h.lib.patco(work)
+		cancel()
+		if err != nil {
+			log.Printf("PATCO timetable: %v", err)
+		}
+		if p != nil {
+			select {
+			case patco <- p:
 			case <-ctx.Done():
 				return
 			}

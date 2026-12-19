@@ -258,12 +258,18 @@ func (t Train) describe() string {
 		s = "train"
 	}
 	late, err := strconv.Atoi(string(t.Late))
-	switch {
-	case err != nil || late >= 900: // SEPTA uses 998 and 999 for unknown
+	if err != nil || late >= lateUnknown {
 		return s
-	case late <= 0:
-		return s + ", on time"
-	default:
-		return fmt.Sprintf("%s, %d min late", s, late)
 	}
+	return s + ", " + lateness(late)
+}
+
+// lateUnknown is where SEPTA's codes for an unknown delay begin: 998 and 999.
+const lateUnknown = 900
+
+func lateness(minutes int) string {
+	if minutes <= 0 {
+		return "on time"
+	}
+	return fmt.Sprintf("%d min late", minutes)
 }

@@ -40,7 +40,11 @@ func TestViewsHaveEveryLight(t *testing.T) {
 		views[fmt.Sprintf("map.json box %d", i)] = view{Leds: box.Leds}
 	}
 	for name, v := range views {
-		if got, want := len(v.Leds), 2*len(board.Stations); got != want {
+		want := 2 * len(board.Stations)
+		if name == "center.json" {
+			want = 2 * len(testBoard(t).Stations) // with the trolleys and PATCO
+		}
+		if got := len(v.Leds); got != want {
 			t.Errorf("%s has %d lights, want %d", name, got, want)
 		}
 		for i, spot := range v.Leds {

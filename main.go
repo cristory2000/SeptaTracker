@@ -52,7 +52,11 @@ func run(addr, cache string) error {
 	if err != nil {
 		return err
 	}
-	board, err := loadBoard(boardData)
+	centerData, err := fs.ReadFile(web, "center.json")
+	if err != nil {
+		return err
+	}
+	board, err := loadBoard(boardData, centerData)
 	if err != nil {
 		return err
 	}

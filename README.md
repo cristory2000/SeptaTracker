@@ -7,11 +7,12 @@ SEPTA trains as lights on a circuit board, in your browser.
 
 Every line has two tracks, one for each direction, and trains keep right. Each train is a bright light with a streak fading out behind it, so the bright end is the front. With a mouse, point at a light for its destination and any delay.
 
-## Three views
+## Four views
 
-Switch with the buttons at the bottom. The page remembers your choice, or add `#circuit`, `#map` or `#center` to the address to pick one.
+Switch with the buttons at the bottom. The page remembers your choice, or add `#circuit`, `#green`, `#map` or `#center` to the address to pick one.
 
 - **Circuit:** 45-degree tracks like a circuit board. Rivers and roads are placed by hand.
+- **Green board:** the circuit view as a printed circuit board. Its small display cycles through the Regional Rail trains and circles each one on the board.
 - **Map:** real routes, rivers and highways. The middle is magnified and the whole map is about 20% wider than true, so the lights fit. A few stations are moved along their track.
 - **Center City:** a close-up with the real street grid, drawn like Thomas Holme's 1682 plan of Philadelphia. It is true to scale and turned so Broad Street runs straight up. Only trains in this area show.
 
@@ -41,7 +42,7 @@ One Go program using only the standard library. The page is built into it.
 - `timetable.go` picks the SEPTA timetable in effect today and checks for new ones twice a day.
 - `hub.go` works out which lights are on and sends the page only what changed.
 - `rail.go` also works out each train's line and direction, which TrainView does not give.
-- `web/board.json` holds every station and line, and the circuit view. `web/map.json` holds the map view, and `web/center.json` holds Center City. `web/names.json` holds the station names for the first two views.
+- `web/board.json` holds every station and line, and the circuit view. `web/map.json` holds the map view, and `web/center.json` holds Center City. `web/names.json` holds the station names for the circuit, green board and map views.
 - `tools/layout.py` sets the circuit view's routes and the colors, and rewrites `web/board.json`.
 - `tools/realmap.py` builds `web/map.json` and `web/center.json` from SEPTA and US Census Bureau files.
 - `tools/names.py` finds room for the station names. Run it after either of the others.

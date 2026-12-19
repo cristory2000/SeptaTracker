@@ -8,24 +8,43 @@
 html,body{height:100%}
 body{margin:0;background:#000;font:16px/1.4 Bahnschrift,"DIN Alternate","Arial Narrow",Arial,sans-serif;overflow:hidden}
 svg{position:absolute;inset:0;width:100%;height:100%}
-#lights,#panel{pointer-events:none;will-change:transform}
-@keyframes breathe{to{opacity:.8}}
-[data-view=green]{background:#091a13}
-[data-view=green] #lights{animation:breathe 4.5s ease-in-out infinite alternate}
-[data-view=green] .name{fill:#d9d6c6}
-[data-view=green] text{fill:#c9c7b8}
-[data-view=green] .stop{stroke:#10291f}
+#lights,#panel,#rails{pointer-events:none;will-change:transform}
+@keyframes breathe{to{opacity:.9}}
+#board,#panel{opacity:calc(var(--day,1) - (var(--day,1) - var(--low,0))*var(--dark,0));transition:opacity 2s}
+#board{will-change:opacity}
+#rails{opacity:calc(.22*var(--dark,0));transition:opacity 2s}
+#night{position:fixed;right:4.4%;bottom:1.6vh;font:inherit;font-size:max(13px,.8vw);padding:.3em 1.1em;color:#a3a09a;background:#000;border:1px solid #4a4030;border-radius:99px;cursor:pointer;transition:opacity .3s}
+#night:focus-visible{outline:2px solid #fff;outline-offset:2px}
+[data-view=green] #night{color:#b9b7a6;background:#0c2119;border-color:#4d4a33}
+[data-view=center] #night{color:#4a3419;background:#dcc594;border-color:#6b4d2a}
+[data-view=green] #lights,.dark #lights{animation:breathe 4.5s ease-in-out infinite alternate}
+[data-view=green] .lamp,[data-view=metal] .lamp,.dark .lamp{mix-blend-mode:screen}
+[data-view=green] .name{fill:#aeb0a2}
+[data-view=green] text{fill:#9ea295}
+[data-view=green] .stop{stroke:#10291f;opacity:.62}
 [data-view=green] .river{stroke:url(#pour)}
 [data-view=green] .road{stroke:#1d4535;stroke-width:1.8}
 [data-view=green] .sign,[data-view=green] .water{fill:#4f7a66}
 [data-view=green] .ref{fill:#d9d6c6;fill-opacity:.55;font:9.5px Arial,sans-serif;letter-spacing:.05em}
 [data-view=green] .lcd{font:22px Consolas,"DejaVu Sans Mono",monospace;fill:#c99f58;white-space:pre}
-[data-view=center]{background:#b99b66}
+[data-view=center]{--show:.85;background:color-mix(in srgb,#000 calc(100%*var(--dark,0)),#b99b66);transition:background 2s}
 [data-view=center] text{fill:#3b2a17;font-family:"Palatino Linotype","Book Antiqua",Palatino,Georgia,serif}
 [data-view=center] .quiet{fill:#6b4d2a;font-style:italic}
 [data-view=center] .halo{paint-order:stroke;stroke:#dcc594;stroke-width:5;stroke-linejoin:round}
 [data-view=center] .led:hover .pad,[data-view=center] .led:focus-visible .pad{stroke:#000}
 text{fill:#f0eee9;font-size:17px}
+/* The plate is only as bright as the room, so the LEDs can outshine it. */
+[data-view=metal]{background:#000;--show:.75;--day:.72;--low:.035}
+[data-view=metal] text{font:11.5px "Helvetica Neue",Helvetica,Arial,sans-serif;letter-spacing:-.01em;paint-order:stroke;stroke:#dcdcda;stroke-width:2;stroke-linejoin:round}
+[data-view=metal] .quiet{fill:#3b3d3d}
+[data-view=metal] #night{color:#f0dcc4;background:#2a160c;border-color:#8a5a36}
+[data-view=metal] #rails{opacity:0}
+[data-view=metal] .lamp{transition:opacity .12s}
+[data-view=metal] #lights{animation:none}
+[data-view=metal] .spill{opacity:.6}
+[data-view=metal].dark .spill{opacity:.85}
+[data-view=metal] #views button{color:#f0dcc4;background:#2a160c;border-color:#8a5a36}
+[data-view=metal] #views button[aria-pressed=true]{color:#fff;background:#6b3d20}
 .name{font-size:44px;font-weight:600}
 .quiet{fill:#a3a09a}
 .river{fill:none;stroke:#0b1c29;stroke-linejoin:round}
@@ -37,8 +56,10 @@ text{fill:#f0eee9;font-size:17px}
 .led:hover .pad,.led:focus-visible .pad{stroke:#fff;stroke-width:2}
 .lamp{pointer-events:none;opacity:0;transition:opacity .6s}
 .lamp.on{opacity:1}
-#views{position:fixed;left:50%;bottom:1.6vh;transform:translateX(-50%);display:flex;opacity:.55;transition:opacity .3s}
-#views:hover,#views:focus-within{opacity:1}
+#views{position:fixed;left:50%;bottom:1.6vh;transform:translateX(-50%);display:flex;transition:opacity .3s}
+#views,#night{opacity:calc(var(--show,.55)*(1 - var(--dark,0)))}
+.awake #views,.awake #night{opacity:.9}
+#views:hover,#views:focus-within,#night:hover,#night:focus-visible{opacity:1}
 #views button{font:inherit;font-size:max(13px,.8vw);padding:.3em 1.1em;color:#a3a09a;background:#000;border:1px solid #4a4030;cursor:pointer}
 #views button+button{border-left:0}
 #views button:first-child{border-radius:99px 0 0 99px}
@@ -46,16 +67,19 @@ text{fill:#f0eee9;font-size:17px}
 #views button[aria-pressed=true]{color:#f0eee9;background:#2b2415}
 [data-view=green] #views button{color:#b9b7a6;background:#0c2119;border-color:#4d4a33}
 [data-view=green] #views button[aria-pressed=true]{color:#e6e2d0;background:#1f4636}
-[data-view=center] #views{opacity:.85}
 [data-view=center] #views button{color:#4a3419;background:#dcc594;border-color:#6b4d2a}
 [data-view=center] #views button[aria-pressed=true]{color:#f3e6c6;background:#5a3f20}
+.dark #views button,.dark #night{color:#a3a09a;background:#000;border-color:#3a3a3a}
+.dark #views button[aria-pressed=true]{color:#f0eee9;background:#262626}
 #views button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 @media(prefers-reduced-motion:reduce){#lights{animation:none!important}.lamp{transition:none}}
 </style></head><body>
 <svg id="board" viewBox="0 0 1920 1080" role="group" aria-label="Philadelphia rail network with two tracks per line, lit by trains"></svg>
+<svg id="rails" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
 <svg id="lights" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
 <svg id="panel" viewBox="0 0 1920 1080" aria-hidden="true"></svg>
-<div id="views" role="group" aria-label="View"><button type="button" data-view="circuit">Circuit</button><button type="button" data-view="green">Green board</button><button type="button" data-view="map">Map</button><button type="button" data-view="center">Center City</button></div>
+<button type="button" id="night"></button>
+<div id="views" role="group" aria-label="View"><button type="button" data-view="circuit">Circuit</button><button type="button" data-view="green">Green board</button><button type="button" data-view="map">Map</button><button type="button" data-view="center">Center City</button><button type="button" data-view="metal">Brushed metal</button></div>
 <script type="module">
 const [board, map, center, names] = await Promise.all(["board.json", "map.json", "center.json", "names.json"].map(async f => (await fetch(f)).json()));
 const { stations, core } = board;
@@ -72,14 +96,14 @@ const ink = {
   rail: "#4a3419", green: "#1f7040", violet: "#5d3a96", teal: "#0d7074", yellow: "#b98a00", lime: "#6f8410",
   magenta: "#a0257c", red: "#b3221b", pink: "#cc4a74", L: "#1b4fa5", B: "#d2570c",
 };
-let hue = neon; // the colors of the view on screen
+let hue = neon, look; // the colors on screen, and the view whose style the trains use
 const mix = (a, b, f) => "#" + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - f) + parseInt(b.slice(i, i + 2), 16) * f).toString(16).padStart(2, "0")).join("");
-const dark = (k, f) => mix(hue[k], "#000000", f), light = (k, f) => mix(hue[k], view.white ?? "#ffffff", f);
+const dark = (k, f) => mix(hue[k], "#000000", f), light = (k, f) => mix(hue[k], look.white ?? "#ffffff", f);
 const esc = s => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 
 const glows = () => Object.entries(hue).map(([k, c]) => `<radialGradient id="g${k}"><stop offset="0" stop-color="${light(k, .5)}" stop-opacity=".95"/><stop offset=".25" stop-color="${c}" stop-opacity=".6"/><stop offset=".6" stop-color="${c}" stop-opacity=".16"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("");
 // A streak fades with distance from its train, so it can follow a curve.
-const fades = () => Object.entries(hue).map(([k, c]) => `<radialGradient id="f${k}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${view.tail?.[0] ?? 34}"><stop offset="0" stop-color="${view.lampHTML ? c : light(k, .6)}"/><stop offset=".45" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("");
+const fades = () => Object.entries(hue).map(([k, c]) => `<radialGradient id="f${k}" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="${look.tail?.[0] ?? 34}"><stop offset="0" stop-color="${look.lampHTML ? c : light(k, .6)}"/><stop offset=".45" stop-color="${c}" stop-opacity=".55"/><stop offset="1" stop-color="${c}" stop-opacity="0"/></radialGradient>`).join("");
 const write = (cls, list) => list.map(([t, x, y, a = "start"]) => `<text class="${cls}" x="${x}" y="${y}" text-anchor="${a}">${esc(t)}</text>`).join("");
 
 // Several ways to draw the same board. Light numbers mean the same thing in all.
@@ -222,15 +246,21 @@ function parts() {
     + `<linearGradient id="epoxy" x2=".6" y2="1"><stop offset="0" stop-color="#2a2c2c"/><stop offset=".35" stop-color="#1b1c1c"/><stop offset="1" stop-color="#121313"/></linearGradient><linearGradient id="plate" x2=".5" y2="1"><stop offset="0" stop-color="#b3985a"/><stop offset=".45" stop-color="#94793f"/><stop offset="1" stop-color="#6b5629"/></linearGradient>`
     + `<linearGradient id="steel" x2=".2" y2="1"><stop offset="0" stop-color="#a5abad"/><stop offset=".5" stop-color="#7f8587"/><stop offset="1" stop-color="#585e60"/></linearGradient><radialGradient id="can" cx=".38" cy=".32" r=".8"><stop offset="0" stop-color="#a9afb2"/><stop offset=".6" stop-color="#7a8083"/><stop offset="1" stop-color="#4a4f52"/></radialGradient>`
     + `<filter id="lift" filterUnits="userSpaceOnUse" x="0" y="0" width="${W}" height="${H}"><feDropShadow dx="1.5" dy="3" stdDeviation="2.6" flood-color="#000" flood-opacity=".6"/></filter>`
-    + under + `<g filter="url(#lift)">${on}</g>`;
+    + under + `<g filter="url(#lift)" opacity=".8">${on}</g>`;
 }
+// The board itself stays muted, so the trains, in full color, stand out.
+const muted = {
+  rail: "#d2b678", green: "#7cc274", violet: "#ab92d6", teal: "#66bdb6", yellow: "#dfb750", lime: "#b5c964",
+  magenta: "#cf7fb4", red: "#dc6a52", pink: "#d98f93", L: "#74a6dc", B: "#e08a44",
+};
 views.green = {
-  ...views.circuit, white: "#ffeecb", cream: "#d9d6c6", base: "#10291f", gold: "#9c8450", padFill: "#06120c", pad: 3.5, line: 2, rings: false, corner: 6, panel: true,
+  ...views.circuit, white: "#ffeecb", cream: "#d9d6c6", base: "#10291f", gold: "#6f6140", padFill: "#081710", pad: 3, line: 1.8, rings: false, corner: 6, panel: true,
   hue: {
-    rail: "#d2b678", green: "#7cc274", violet: "#ab92d6", teal: "#66bdb6", yellow: "#dfb750", lime: "#b5c964",
-    magenta: "#cf7fb4", red: "#dc6a52", pink: "#d98f93", L: "#74a6dc", B: "#e08a44",
+    rail: "#ffd98a", green: "#4dff8f", violet: "#a97bff", teal: "#2ff5ea", yellow: "#ffd21f", lime: "#c8ff2e",
+    magenta: "#ff5fe0", red: "#ff4a36", pink: "#ff6f9c", L: "#3d9bff", B: "#ff7d14",
   },
-  track: k => mix(hue[k] ?? hue.rail, "#10291f", .42), label: k => mix(hue[k], "#d9d6c6", .5),
+  track: k => mix(muted[k] ?? muted.rail, "#10291f", .62), label: k => mix(muted[k], "#8f9a8c", .5), tail: [48, 5.2],
+  lampHTML: (g, c) => `<circle r="46" fill="url(#g${g})" opacity=".42"/><circle r="22" fill="url(#g${g})"/><circle class="ping" r="6" fill="none" stroke="${c}" stroke-width="1.6" opacity="0"/><circle r="6.2" fill="${light(g, .35)}"/><circle r="4.3" fill="#fffaf0"/>`,
   // Dark solder mask over a faint glass-fiber weave, lit from the upper left.
   background: () => `<radialGradient id="mask" gradientUnits="userSpaceOnUse" cx="640" cy="240" r="1500"><stop offset="0" stop-color="#1a4332"/><stop offset=".5" stop-color="#113024"/><stop offset="1" stop-color="#091a13"/></radialGradient>`
     + `<pattern id="weave" width="8" height="8" patternUnits="userSpaceOnUse"><path d="M0 2H4M4 6H8" stroke="#fff" stroke-opacity=".014" stroke-width="3"/><path d="M2 4V8M6 0V4" stroke="#000" stroke-opacity=".045" stroke-width="3"/></pattern>`
@@ -244,20 +274,21 @@ const labels = stations.flatMap(({ name, sys }, i) => [0, 1].map(side =>
   `${name}, ${core.includes(i) ? ["toward Temple", "toward 30th Street"][side] : ways[sys][side]}`));
 const layer = k => k === "rail" ? 0 : k === "shared" ? 2 : 1; // "shared" is a stretch that two lines use, drawn over both
 
-function drawing({ leds, tracks, ends, names = [], line, pad, padFill = "#000", rings = true, track, label, title, background }) {
-  let o = `<defs>${glows()}${fades()}</defs>` + background();
+function drawing({ leds, tracks, ends, names = [], line, pad, padFill = "#000", rings = true, track, label, title, background, over }) {
+  let o = background();
   if (rings) for (const [x, y] of [[34, 34], [W - 34, 34], [34, H - 34], [W - 34, H - 34]])
     o += `<circle cx="${x}" cy="${y}" r="10" fill="#000" stroke="#80682f" stroke-width="5"/>`;
   for (const { key, d } of tracks.toSorted((a, b) => layer(a.key) - layer(b.key))) {
     if (key === "shared") o += `<path d="${d}" fill="none" stroke="${view.base ?? "#000"}" stroke-width="${line + 1.4}"/>`;
     o += `<path class="track" d="${d}" fill="none" stroke="${track ? track(key) : layer(key) === 1 ? dark(key, .5) : dark("rail", .6)}" stroke-width="${line}" stroke-linejoin="round" stroke-linecap="round"/>`;
   }
+  if (over) o += over();
   leds.forEach((spot, i) => {
     if (!spot) return; // outside this view
     const [x, y] = spot;
     o += `<g class="led" tabindex="0" role="button" aria-label="${esc(labels[i])}" data-i="${i}"><circle cx="${x}" cy="${y}" r="6" fill="transparent"/><circle class="pad" cx="${x}" cy="${y}" r="${pad}" fill="${padFill}" stroke="${view.gold ?? dark(stations[i >> 1].key, .22)}" stroke-width="${view.gold ? 1.3 : 1.1}"/></g>`;
   });
-  for (const [t, x, y, a, turn, k] of names) o += `<text class="stop" transform="translate(${x} ${y}) rotate(${turn})" text-anchor="${a}" style="fill:${view.cream ? mix(hue[k], view.cream, .75) : mix(light(k, .6), "#000000", .18)}">${esc(t)}</text>`;
+  for (const [t, x, y, a, turn, k] of names) o += `<text class="stop" transform="translate(${x} ${y}) rotate(${turn})" text-anchor="${a}" style="fill:${view.lettering ? view.lettering : view.cream ? mix(hue[k], view.cream, .75) : mix(light(k, .6), "#000000", .18)}">${esc(t)}</text>`;
   for (const [t, x, y, a, k] of ends) o += `<text x="${x}" y="${y}" text-anchor="${a}" ${title ? 'class="halo"' : ""} style="fill:${label ? label(k) : light(k, .45)}">${esc(t)}</text>`;
   if (title) return o + title();
   o += `<text class="name" x="${W - 84}" y="${H - 112}" text-anchor="end">Philadelphia</text>`;
@@ -274,6 +305,72 @@ const lamps = labels.map(() => null);
 const lights = document.getElementById("lights");
 let view, read;
 let note = "Connecting", picked = -1;
+
+// Brushed metal: the circuit layout on a steel plate in a walnut frame, with a pair of holes for
+// the LEDs at every station. At night the plate all but vanishes, as it would in a dark room.
+const FRAME = 52;
+const fit = (x, y) => [W / 2 + (x - W / 2) * .93, H / 2 - 6 + (y - H / 2) * .93].map(v => +v.toFixed(1));
+const metalLeds = views.circuit.leds.map(p => p && fit(...p));
+const metalTracks = views.circuit.tracks.map(({ key, d }) => ({ key, d: d.replace(/(-?[\d.]+) (-?[\d.]+)/g, (_, x, y) => fit(+x, +y).join(" ")) }));
+// Names this view moves off its larger stations: where they go, in the circuit view's numbers.
+const moved = {
+  Penllyn: [969, 156, "middle"], Crestmont: [1236, 139, "end"], Ardsley: [1184, 153, "start"], "Willow Grove": [1281, 139, "middle"],
+  Tacony: [1389, 451, "start"], "Erie-Torresdale": [1340, 490, "start"], "Race-Vine": [1074, 638, "end"], Suburban: [1026, 603, "middle"], "B:Spring Garden": [1081, 591, "end"], "15th St": [1027, 673, "middle"],
+};
+const metalNames = views.circuit.names.map(([t, x, y, a, turn, k]) => {
+  const spot = moved[`${k}:${t}`] ?? moved[t];
+  if (spot) return [t, ...fit(spot[0], spot[1]), spot[2], 0, k];
+  if (!turn && a === "middle") { // above or below its station: step back from the capsule
+    const by = views.circuit.leds.filter(Boolean).toSorted((p, q) => Math.hypot(p[0] - x, p[1] - y) - Math.hypot(q[0] - x, q[1] - y))[0];
+    y += y < by[1] ? -3.5 : 3.5;
+  } else if (!turn) x += a === "end" ? -2 : 2;
+  return [t, ...fit(x, y), a, turn, k];
+});
+function capsules() {
+  let arrows = "", d = "";
+  for (let i = 0; i < metalLeds.length; i += 2) if (metalLeds[i] && metalLeds[i + 1]) d += `M${metalLeds[i].join(" ")}L${metalLeds[i + 1].join(" ")}`;
+  // An arrow where a line ends, pointing the way trains run on that track.
+  const lines = metalTracks.map(({ d }) => d.slice(1).split("L").map(p => p.split(" ").map(Number)));
+  const near = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]) < 3;
+  metalLeds.forEach((here, i) => {
+    const other = metalLeds[i ^ 1], found = here ? lines.filter(l => l.some(p => near(p, here))) : [];
+    if (!other || found.length !== 1 || /^(North Broad|Fairmount)/.test(stations[i >> 1].name)) return; // those two are junctions
+    const line = near(found[0][0], here) ? found[0] : near(found[0].at(-1), here) ? found[0].toReversed() : null;
+    if (!line) return;
+    const next = line.find(p => !near(p, here)), far = Math.hypot(next[0] - here[0], next[1] - here[1]);
+    const x = (next[0] - here[0]) / far, y = (next[1] - here[1]) / far;
+    const leaving = (here[1] - other[1]) * x + (other[0] - here[0]) * y > 0 ? 1 : -1;
+    arrows += `<path transform="translate(${here[0] + x * 12} ${here[1] + y * 12}) rotate(${Math.atan2(y * leaving, x * leaving) * 180 / Math.PI})" d="M-1.8 -2.5L1.4 0L-1.8 2.5" fill="none" stroke="#3a3b3b" stroke-width=".9"/>`;
+  });
+  return arrows + `<path d="${d}" stroke="#454646" stroke-width="14.8" stroke-linecap="round"/><path d="${d}" stroke="#e6e6e4" stroke-width="13.1" stroke-linecap="round"/>`;
+}
+function plate() {
+  const a = FRAME, noise = (id, freq, seed, rest) => `<filter id="${id}" x="0" y="0" width="100%" height="100%" color-interpolation-filters="sRGB"><feTurbulence type="fractalNoise" baseFrequency="${freq}" numOctaves="4" seed="${seed}"/>${rest}</filter>`;
+  const grain = `<feColorMatrix values="1.7 0 0 0 -.35 1.7 0 0 0 -.35 1.7 0 0 0 -.35 0 0 0 0 1"/><feComponentTransfer><feFuncR type="table" tableValues=".17 .27 .345 .4 .47"/><feFuncG type="table" tableValues=".085 .14 .185 .22 .27"/><feFuncB type="table" tableValues=".04 .065 .085 .1 .13"/></feComponentTransfer>`;
+  const side = (id, points, box) => `<clipPath id="${id}"><polygon points="${points}"/></clipPath><g clip-path="url(#${id})"><rect ${box} filter="url(#${id[0] === "h" ? "woodH" : "woodV"})"/></g>`;
+  return `<linearGradient id="sheen" x2="1" y2=".8"><stop offset="0" stop-color="#dcdcda"/><stop offset=".4" stop-color="#d6d6d4"/><stop offset=".68" stop-color="#e6e6e4"/><stop offset="1" stop-color="#cbcbc8"/></linearGradient>`
+    + `<radialGradient id="hole" cx=".5" cy=".6" r=".6"><stop offset="0" stop-color="#3a3b3b"/><stop offset="1" stop-color="#161717"/></radialGradient><radialGradient id="hot"><stop offset="0" stop-color="#fff" stop-opacity=".92"/><stop offset=".35" stop-color="#fff" stop-opacity=".6"/><stop offset="1" stop-color="#fff" stop-opacity="0"/></radialGradient>`
+    + noise("brushed", ".0025 .9", 4, `<feColorMatrix values="0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 1.5 0 0 0 -.6"/>`) + noise("woodH", ".0022 .21", 8, grain) + noise("woodV", ".21 .0022", 21, grain)
+    + `<rect width="${W}" height="${H}" fill="url(#sheen)"/><rect width="${W}" height="${H}" filter="url(#brushed)" opacity=".1"/>`
+    + side("h1", `0,0 ${W},0 ${W - a},${a} ${a},${a}`, `width="${W}" height="${a}"`) + side("h2", `0,${H} ${W},${H} ${W - a},${H - a} ${a},${H - a}`, `y="${H - a}" width="${W}" height="${a}"`)
+    + side("v1", `0,0 ${a},${a} ${a},${H - a} 0,${H}`, `width="${a}" height="${H}"`) + side("v2", `${W},0 ${W - a},${a} ${W - a},${H - a} ${W},${H}`, `x="${W - a}" width="${a}" height="${H}"`)
+    + `<path d="M0 0L${a} ${a}M${W} 0L${W - a} ${a}M0 ${H}L${a} ${H - a}M${W} ${H}L${W - a} ${H - a}" stroke="#1d0f07" stroke-opacity=".7"/>`
+    + `<path d="M0 1H${W}M1 0V${H}" stroke="#fff" stroke-opacity=".12" stroke-width="2"/>`
+    // The frame stands above the plate, so it shades the top and right edges a little.
+    + `<linearGradient id="shadeT" x2="0" y2="1"><stop offset="0" stop-opacity=".42"/><stop offset=".3" stop-opacity=".14"/><stop offset="1" stop-opacity="0"/></linearGradient><linearGradient id="shadeR" x1="1" x2="0"><stop offset="0" stop-opacity=".42"/><stop offset=".3" stop-opacity=".14"/><stop offset="1" stop-opacity="0"/></linearGradient>`
+    + `<rect x="${a}" y="${a}" width="${W - 2 * a}" height="14" fill="url(#shadeT)"/><rect x="${W - a - 14}" y="${a}" width="14" height="${H - 2 * a}" fill="url(#shadeR)"/><rect x="${a}" y="${a}" width="${W - 2 * a}" height="${H - 2 * a}" fill="none" stroke="#1a0d05" stroke-width="1.6"/>`;
+}
+views.metal = {
+  leds: metalLeds, tracks: metalTracks, line: .9, pad: 5, lamp: 1, rings: false, corner: 20, base: "none", gold: "#f7f7f5", padFill: "url(#hole)", lettering: "#333434", steady: true, tail: false,
+  names: metalNames, ends: names.ends.map(([t, x, y, ...rest]) => [t, ...fit(x, y - 2), ...rest]),
+  hue: {
+    rail: "#fff0c0", green: "#06d022", violet: "#7d2bff", teal: "#00c2cc", yellow: "#ffc808", lime: "#a0e400",
+    magenta: "#ee22cc", red: "#fb0a12", pink: "#ff6f9c", L: "#0a3cff", B: "#ff6d08",
+  },
+  track: () => "#4a4b4b", label: () => "#333434", background: plate, over: capsules,
+  title: () => `<text id="read" class="quiet" x="${W - 76}" y="${H - 66}" text-anchor="end" aria-live="polite"></text>`,
+  lampHTML: (g, c) => `<circle class="spill" r="30" fill="url(#g${g})"/><circle r="5" fill="${c}"/><circle r="5" fill="url(#hot)"/>`,
+};
 
 function caption() {
   read.textContent = picked < 0 ? note || view.motto || "" : labels[picked] + (now[picked]?.t ? ": " + now[picked].t : "");
@@ -338,12 +435,12 @@ function streak(way, half) {
 
 // A train is a bright light with a streak behind it, like a comet.
 function drawLamp(i, { k }) {
-  const g = hue[k] ? k : "rail", c = hue[g], [long, half] = view.tail ?? [34, 4.2];
+  const g = hue[k] ? k : "rail", c = hue[g], [long, half] = look.tail || [34, 4.2];
   const lamp = lamps[i] ??= document.createElementNS("http://www.w3.org/2000/svg", "g");
   lamp.setAttribute("class", "lamp");
   lamp.setAttribute("transform", `translate(${view.leds[i]}) scale(${view.lamp})`);
-  const tail = `<path d="${streak(behind(i, k, long), half)}" fill="url(#f${g})"/>`;
-  lamp.innerHTML = tail + (view.lampHTML?.(g, c)
+  const tail = look.tail === false ? "" : `<path d="${streak(behind(i, k, long), half)}" fill="url(#f${g})"/>`;
+  lamp.innerHTML = tail + (look.lampHTML?.(g, c)
     ?? `<circle r="18" fill="url(#g${g})"/><circle class="ping" r="5" fill="none" stroke="${c}" stroke-width="1.5" opacity="0"/><circle r="4.6" fill="${light(g, .85)}"/>`);
   lights.append(lamp);
   return lamp;
@@ -363,7 +460,7 @@ function set(i, next, quiet) {
     lamp.getBoundingClientRect(); // settle the start of the fade
     lamp.classList.add("on");
     if (!quiet && !still) // a train has just arrived here
-      lamp.querySelector(".ping").animate([{ transform: "scale(1)", opacity: .9 }, { transform: "scale(4.5)", opacity: 0 }], { duration: 1100, easing: "ease-out" });
+      lamp.querySelector(".ping")?.animate([{ transform: "scale(1)", opacity: .9 }, { transform: "scale(4.5)", opacity: 0 }], { duration: 1100, easing: "ease-out" });
   }
 }
 
@@ -407,18 +504,29 @@ function screen() {
 }
 setInterval(screen, 6000);
 
+// Draw every train again. After dark, views use the Green board's bright lights, unless steady.
+function relight() {
+  look = document.body.classList.contains("dark") && !view.steady ? views.green : view;
+  hue = look.hue ?? neon;
+  lights.innerHTML = `<defs>${glows()}${fades()}</defs>`;
+  lamps.fill(null);
+  now.forEach((what, i) => { if (what && view.leds[i]) drawLamp(i, what).classList.add("on"); });
+}
+
 // Draw a view and put the current trains on it. Between switches, only lights that change are touched.
 const buttons = [...document.querySelectorAll("#views button")];
 function show(name) {
-  view = views[name];
+  look = view = views[name];
   hue = view.hue ?? neon;
   document.body.dataset.view = name;
   svg.innerHTML = drawing(view);
   if (view.corner) for (const p of svg.querySelectorAll(".river, .road, .track")) p.setAttribute("d", soften(p.getAttribute("d"), view.corner));
+  // Night mode keeps only the tracks, as faint white lines.
+  const rails = [...svg.querySelectorAll(".track")].map(p => p.getAttribute("d")).join("");
+  document.getElementById("rails").innerHTML = `<path d="${rails}" fill="none" stroke="#fff" stroke-width="1.6" stroke-linejoin="round"/>`;
   read = svg.querySelector("#read");
-  lights.replaceChildren();
-  lamps.fill(null);
-  now.forEach((what, i) => { if (what && view.leds[i]) drawLamp(i, what).classList.add("on"); });
+  dusk();
+  relight();
   for (const b of buttons) b.setAttribute("aria-pressed", b.dataset.view === name);
   picked = -1;
   caption();
@@ -429,23 +537,70 @@ for (const b of buttons) b.addEventListener("click", () => {
   show(b.dataset.view);
   localStorage.setItem("view", b.dataset.view);
   history.replaceState(null, "", location.pathname); // drop a #view from the address, so the choice sticks
-  if (!still) for (const layer of document.querySelectorAll("svg")) layer.animate([{ opacity: 0 }, { opacity: 1 }], 500);
+  if (!still) for (const layer of document.querySelectorAll("svg")) layer.animate([{ opacity: 0, offset: 0 }], 500);
 });
 
 const pick = e => { picked = Number(e.target.closest(".led")?.dataset.i ?? -1); caption(); };
 for (const type of ["click", "mouseover", "focusin"]) svg.addEventListener(type, pick);
 svg.addEventListener("mouseleave", () => { picked = -1; caption(); });
 
-// An address ending in #circuit, #green, #map or #center wins over the remembered choice.
+// Night mode: the board fades out as the sun sets over Philadelphia, leaving the trains and faint tracks.
+function sunHeight(time) { // in degrees above the horizon, good to a fraction of a degree
+  const rad = Math.PI / 180, sin = a => Math.sin(a * rad), cos = a => Math.cos(a * rad);
+  const days = time / 864e5 - 10957.5, g = 357.529 + .98560028 * days; // days since noon on January 1, 2000
+  const along = 280.459 + .98564736 * days + 1.915 * sin(g) + .02 * sin(2 * g), tilt = 23.439;
+  const right = Math.atan2(cos(tilt) * sin(along), cos(along)) / rad, up = Math.asin(sin(tilt) * sin(along)) / rad;
+  const hour = (18.697374558 + 24.06570982441908 * days) * 15 - 75.1652 - right;
+  return Math.asin(sin(39.9526) * sin(up) + cos(39.9526) * cos(up) * cos(hour)) / rad;
+}
+const nightButton = document.getElementById("night"), nightModes = ["auto", "on", "off"];
+let night = nightModes.find(m => m === localStorage.getItem("night")) ?? "auto";
+function dusk() {
+  // From just before sunset to the end of twilight, about 45 minutes.
+  const dark = night === "auto" ? Math.max(0, Math.min(1, (2 - sunHeight(Date.now())) / 8)) : Number(night === "on");
+  document.body.style.setProperty("--dark", dark.toFixed(3));
+  if (document.body.classList.contains("dark") !== dark > .5) {
+    document.body.classList.toggle("dark");
+    if (view) relight();
+  }
+  nightButton.textContent = `Night: ${night}`;
+}
+// The button, or the N key, switches to the opposite of what is showing, then back to auto.
+function flipNight() {
+  night = night !== "auto" ? "auto" : document.body.style.getPropertyValue("--dark") > .5 ? "off" : "on";
+  localStorage.setItem("night", night);
+  dusk();
+}
+nightButton.addEventListener("click", flipNight);
+addEventListener("keydown", e => { if (e.key.toLowerCase() === "n" && !e.repeat && !e.ctrlKey && !e.altKey && !e.metaKey) flipNight(); });
+// Moving the mouse or touching the screen shows the buttons for a few seconds, even at night.
+let dozing;
+for (const type of ["pointermove", "pointerdown"]) addEventListener(type, () => {
+  document.body.classList.add("awake");
+  clearTimeout(dozing);
+  dozing = setTimeout(() => document.body.classList.remove("awake"), 4000);
+});
+setInterval(dusk, 60000);
+
+// An address ending in #circuit, #green, #map, #center or #metal wins over the remembered choice.
 show([location.hash.slice(1), localStorage.getItem("view")].find(v => Object.hasOwn(views, v)) ?? "map");
 
-const events = new EventSource("events");
-events.onmessage = e => {
-  const u = JSON.parse(e.data);
-  if (u.reset) now.forEach((was, i) => { if (was && !u.lights[i]) set(i, null); });
-  for (const [i, what] of Object.entries(u.lights ?? {})) set(Number(i), what, u.reset);
-  if (note !== u.note) { note = u.note; screen(); }
-  caption();
-};
-events.onerror = () => { note = "SeptaTracker isn't running. Trying again"; caption(); screen(); };
+// Stay connected only while the page can be seen. Browsers allow six connections per site, so
+// forgotten tabs would otherwise keep a new one from loading. Coming back gets a fresh copy.
+let live = null;
+function connect() {
+  if (document.hidden) { live?.close(); live = null; return; }
+  if (live) return;
+  live = new EventSource("live");
+  live.onmessage = e => {
+    const u = JSON.parse(e.data);
+    if (u.reset) now.forEach((was, i) => { if (was && !u.lights[i]) set(i, null); });
+    for (const [i, what] of Object.entries(u.lights ?? {})) set(Number(i), what, u.reset);
+    if (note !== u.note) { note = u.note; screen(); }
+    caption();
+  };
+  live.onerror = () => { note = "SeptaTracker isn't running. Trying again"; caption(); screen(); };
+}
+document.addEventListener("visibilitychange", connect);
+connect();
 </script></body></html>

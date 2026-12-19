@@ -70,7 +70,7 @@ func run(addr, cache string) error {
 	go hub.run(ctx)
 
 	mux := http.NewServeMux()
-	mux.Handle("GET /events", hub)
+	mux.Handle("GET /live", hub)
 	mux.Handle("GET /", http.FileServerFS(web))
 	server := &http.Server{
 		Handler:           mux,

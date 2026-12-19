@@ -7,14 +7,17 @@ SEPTA trains as lights on a circuit board, in your browser.
 
 Every line has two tracks, one for each direction, and trains keep right. Each train is a bright light with a streak fading out behind it, so the bright end is the front. With a mouse, point at a light for its destination and any delay.
 
-## Four views
+## Five views
 
-Switch with the buttons at the bottom. The page remembers your choice, or add `#circuit`, `#green`, `#map` or `#center` to the address to pick one.
+Switch with the buttons at the bottom. The page remembers your choice, or add `#circuit`, `#green`, `#map`, `#center` or `#metal` to the address to pick one.
 
 - **Circuit:** 45-degree tracks like a circuit board. Rivers and roads are placed by hand.
 - **Green board:** the circuit view as a printed circuit board. Its small display cycles through the Regional Rail trains and circles each one on the board.
 - **Map:** real routes, rivers and highways. The middle is magnified and the whole map is about 20% wider than true, so the lights fit. A few stations are moved along their track.
 - **Center City:** a close-up with the real street grid, drawn like Thomas Holme's 1682 plan of Philadelphia. It is true to scale and turned so Broad Street runs straight up. Only trains in this area show.
+- **Brushed metal:** a steel plate in a walnut frame, with two LEDs at every station and thin engraved lines.
+
+Every view has a night mode. At sunset in Philadelphia the board fades out until only the trains and faint white tracks are left, and it returns at sunrise. Brushed metal keeps a trace of its plate instead of the white tracks. To override that, move the mouse and click the Night button, or press N; do it again to go back to auto.
 
 ## Run it
 

@@ -92,13 +92,13 @@ func TestDirectionAndColor(t *testing.T) {
 		{"Trenton Transit Center", "Temple U", "Trenton", "Trenton", "Trenton", with, "pink"},          // just arrived
 		{"Jefferson Station", "Trenton", "Suburban Station", "Jefferson Station", "Elm St", with, "magenta"},
 		{"Suburban Station", "Fox Chase", "Jefferson Station", "Suburban Station", "Chestnut H West", against, "red"},
-		{"Temple University", "Fox Chase", "Temple University", "Jefferson Station", "Suburban Sta", against, "teal"},
+		{"Temple University", "Fox Chase", "Temple University", "Jefferson Station", "Suburban Sta", against, "magenta"},
 		{"Gray 30th St Station", "Airport", "Penn Medicine Station", "Gray 30th Street", "Warminster", with, "yellow"},
 		{"Gray 30th St Station", "Warminster", "Gray 30th Street", "Penn Medicine Station", "Airport", against, "violet"},
-		{"Wayne Junction", "Temple U", "Temple University", "Wayne Junction", "Fox Chase", with, "teal"},
+		{"Wayne Junction", "Temple U", "Temple University", "Wayne Junction", "Fox Chase", with, "magenta"},
 		{"Jenkintown-Wyncote", "Warminster", "Glenside", "Jenkintown Wyncote", "Airport", against, "yellow"},
-		{"Penn Medicine Station", "Newark", "Penn Medicine Station", "Gray 30th Street", "Temple U", against, "teal"},
-		{"Norwood", "Newark", "Norwood", "Penn Medicine Station", "Chestnut H East", against, "teal"}, // through train
+		{"Penn Medicine Station", "Newark", "Penn Medicine Station", "Gray 30th Street", "Temple U", against, "magenta"},
+		{"Norwood", "Newark", "Norwood", "Penn Medicine Station", "Chestnut H East", against, "magenta"}, // through train
 	} {
 		lights, _ := b.railLights([]Train{b.at(t, c.station, c.source, c.current, c.next, c.dest)}, nil)
 		for i, l := range lights {

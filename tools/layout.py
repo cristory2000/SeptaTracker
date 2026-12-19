@@ -149,7 +149,7 @@ def offset(pts, o):
     return out
 
 
-KEY = {"paoli": "green", "lansdale": "green", "airport": "violet", "westtrenton": "violet", "wilmington": "teal", "fox": "teal",
+KEY = {"paoli": "green", "lansdale": "green", "airport": "violet", "westtrenton": "violet", "wilmington": "magenta", "fox": "magenta",
        "media": "yellow", "warminster": "yellow", "cynwyd": "lime", "che": "lime", "norristown": "magenta", "chw": "red",
        "trenton": "pink", "L": "L", "B": "B", "spur": "B"}  # shared tracks are "rail"
 LINE = {"Airport": "airport", "Cynwyd": "cynwyd", "Chestnut Hill West": "chw", "Paoli/Thorndale": "paoli", "Media/Wawa": "media",

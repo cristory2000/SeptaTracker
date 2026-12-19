@@ -2,7 +2,7 @@
 
 SEPTA trains as lights on a circuit board, in your browser.
 
-- **Regional Rail:** live trains from SEPTA's TrainView, in a color for each line. Lines on opposite sides of the city share colors, and tracks used by several lines are gold.
+- **Regional Rail:** live trains from SEPTA's TrainView, in a color for each line. Lines on opposite sides of the city share colors, and tracks used by several lines are gold. None are blue or orange, which SEPTA uses for the subways.
 - **Market-Frankford Line (blue) and Broad Street Line (orange):** trains due by SEPTA's timetable. SEPTA does not publish live positions for them, so delays and cancellations do not show.
 - **Trolleys T1 to T5:** only in the Center City view. GPS does not reach into their tunnel, so they run by the timetable, corrected by the delay SEPTA reports for each trolley. A trolley with no reported delay is shown on schedule.
 - **PATCO:** only in the Center City view, by PATCO's timetable.

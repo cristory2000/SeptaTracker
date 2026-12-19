@@ -16,10 +16,10 @@ st, lines = board["stations"], board["lines"]
 # End-of-line names on the circuit view: text, position, anchor, color.
 CIRCUIT_ENDS = [
     ["Doylestown", 1112, 81, "start", "green"], ["Warminster", 1362, 86, "start", "yellow"], ["West Trenton", 1762, 151, "start", "violet"],
-    ["Trenton", 1780, 214, "middle", "pink"], ["Fox Chase", 1390, 280, "start", "teal"], ["Frankford", 1420, 376, "start", "L"],
+    ["Trenton", 1780, 214, "middle", "pink"], ["Fox Chase", 1390, 280, "start", "magenta"], ["Frankford", 1420, 376, "start", "L"],
     ["Chestnut Hill West", 898, 268, "end", "red"], ["Chestnut Hill East", 1020, 251, "start", "lime"], ["Norristown", 618, 262, "end", "magenta"],
     ["Cynwyd", 838, 472, "end", "lime"], ["Thorndale", 130, 624, "middle", "green"], ["Wawa", 348, 738, "end", "yellow"],
-    ["Newark", 203, 1008, "end", "teal"], ["Airport", 778, 916, "end", "violet"], ["69th St", 668, 659, "end", "L"], ["NRG Station", 1112, 886, "start", "B"],
+    ["Newark", 203, 1008, "end", "magenta"], ["Airport", 778, 916, "end", "violet"], ["69th St", 668, 659, "end", "L"], ["NRG Station", 1112, 886, "start", "B"],
 ]
 # Stations already named by those, except the Airport's, which names the whole airport.
 ENDS = {"Doylestown", "Warminster", "West Trenton", "Trenton Transit Center", "Fox Chase", "Frankford Transit Center", "Chestnut Hill West",
